@@ -2,6 +2,11 @@
 
 > Cosas no obvias aprendidas trabajando en el proyecto, para no re-descubrirlas.
 
+- OnCity agrega sufijos `-<RAM>-<SSD>` al campo `ean` (p. ej. `810162142902-32-2000`), y los
+  catálogos VTEX responden búsquedas exactas por código de barras con `?fq=alternateIds_Ean:<ean>`.
+- El 2026-12-16 los crons `refresh-prices`, `data-radar` y `health-watch` fallaron en prod por
+  credenciales inválidas de Postgres; silenciar errores en `catch` convertía caídas de DB en falsos
+  «producto no encontrado» y «sin datos» en `/indice`.
 - `computePriceIndex` devolvía ~84.353 filas por llamada y Data Radar la repetía 13 veces; en
   `pg_stat_statements`, 5.684 llamadas = 437 × 13 + 3 reveló el patrón aunque el cron de un minuto
   no estuviera en el `vercel.json` actual.

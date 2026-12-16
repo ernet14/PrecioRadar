@@ -4,6 +4,16 @@
 > proyecto versionado en el repo (distinto de la memoria cross-sesión del agente, que vive
 > fuera del repo).
 
+## 2026-12-16 — Identidad de variantes, persistencia previa a ficha y estados honestos
+- La búsqueda espera la persistencia de los resultados visibles (con todas las ofertas del grupo)
+  antes de habilitar «Ver comparación»; si la base falla, mantiene los enlaces directos a tiendas
+  y `/producto/[slug]` distingue error temporal de base vs «no encontrado» sin sustituir con demo.
+- `getCanonicalProductKey` y `groupByConsistentVariant` rechazan tokens de CPU/GPU/storage/chasis
+  (`13620H`, `SSD512GB`, `RTX5070`, `15ARP9`), exigen compatibilidad de RAM/storage/GPU/CPU y no
+  agrupan cross-store sin EAN/teléfono/SKU confiable; se preservan slugs válidos existentes en DB.
+- `/indice` lee `DataRadarSnapshot` acotado (`priceDays > 0`) y diferencia «todavía no hay datos»,
+  «último dato disponible» y «falló la actualización/lectura», conservando los topes de egress.
+
 ## 2026-08-31 — Deployment exacto del containment de egress
 - Producción queda en el SHA funcional `89489c6`; el registro operativo posterior se mantiene
   como commit documental en la rama de misión para no reemplazar el artefacto verificado mediante

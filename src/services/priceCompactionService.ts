@@ -94,21 +94,23 @@ export async function compactPriceHistory(): Promise<CompactionResult> {
     return { status: "skipped", reason: "DATABASE_URL no configurado." };
   }
 
-  if (await recentlyCompacted(prisma)) {
-    return { status: "skipped", reason: "Compaction ya corrió en las últimas 24h." };
-  }
-
+  let job: { id: string } | null = null;
   const jobStart = Date.now();
-  const job = await prisma.scrapeJob.create({
-    data: {
-      provider: "internal",
-      action: "compactHistory",
-      status: "running",
-    },
-    select: { id: true },
-  });
 
   try {
+    if (await recentlyCompacted(prisma)) {
+      return { status: "skipped", reason: "Compaction ya corrió en las últimas 24h." };
+    }
+
+    job = await prisma.scrapeJob.create({
+      data: {
+        provider: "internal",
+        action: "compactHistory",
+        status: "running",
+      },
+      select: { id: true },
+    });
+
     const now = new Date();
     const dailyFrom = daysAgo(STAGE_WEEKLY_START_DAYS);
     const dailyTo = daysAgo(STAGE_DAILY_START_DAYS);
@@ -146,15 +148,19 @@ export async function compactPriceHistory(): Promise<CompactionResult> {
   } catch (error) {
     logger.error("Unable to compact price history.", { error });
 
-    await prisma.scrapeJob.update({
-      where: { id: job.id },
-      data: {
-        status: "error",
-        errors: 1,
-        finishedAt: new Date(),
-        durationMs: Date.now() - jobStart,
-      },
-    });
+    if (job) {
+      await prisma.scrapeJob
+        .update({
+          where: { id: job.id },
+          data: {
+            status: "error",
+            errors: 1,
+            finishedAt: new Date(),
+            durationMs: Date.now() - jobStart,
+          },
+        })
+        .catch(() => {});
+    }
 
     return { status: "skipped", reason: "Error durante la compaction." };
   }

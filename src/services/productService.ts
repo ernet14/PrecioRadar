@@ -1,8 +1,14 @@
 import { mockStoreProducts } from "@/data/mockStoreProducts";
-import type { ProviderProduct } from "@/providers/stores";
-import { normalizeProductName, slugify } from "@/lib/utils";
+import { vtexProviders, type ProviderProduct, type StoreProvider } from "@/providers/stores";
+import {
+  formatDate,
+  groupByConsistentVariant,
+  normalizeProductName,
+  slugify,
+} from "@/lib/utils";
 import type { CurrencyCode, ProductCondition, Recommendation } from "@/types";
 import {
+  aggregateDailyMinPriceHistory,
   calculatePriceHistoryStats,
   type PriceHistoryPoint,
   type PriceHistoryStats,
@@ -10,8 +16,15 @@ import {
 import { getPurchaseRecommendation } from "@/services/recommendationService";
 import { detectDealQuality, type DealQuality } from "@/services/fakeDiscountService";
 import { getPrismaClient } from "@/lib/prisma";
-import { persistProductOfferView } from "@/services/priceSnapshotService";
+import { logger } from "@/lib/logger";
+import {
+  persistSearchResultGroups,
+  type PersistSearchGroupInput,
+  type PersistSearchSummary,
+} from "@/services/priceSnapshotService";
 import { getCategoryQuerySlugs, normalizeCategorySlug } from "@/data/categories";
+
+export type PriceHistoryLoadStatus = "ready" | "empty" | "error";
 
 export type ProductDetail = {
   slug: string;
@@ -26,10 +39,25 @@ export type ProductDetail = {
   offers: ProviderProduct[];
   priceHistory: PriceHistoryPoint[];
   priceHistoryStats: PriceHistoryStats;
+  historyStatus?: PriceHistoryLoadStatus;
   recommendation: Recommendation;
   dealQuality: DealQuality;
   historyMessage: string;
   similarProducts: ProductSummary[];
+};
+
+export type ProductDetailLookupResult =
+  | { status: "found"; product: ProductDetail; source: "database" | "live" | "demo" }
+  | { status: "not_found" }
+  | { status: "database_error"; reason: "query_failed" };
+
+export type ProductDetailLookupDependencies = {
+  prismaClient?: ReturnType<typeof getPrismaClient>;
+  vtexProviders?: StoreProvider[];
+  persistGroups?: (
+    groups: PersistSearchGroupInput[],
+  ) => Promise<PersistSearchSummary>;
+  enableLiveFallback?: boolean;
 };
 
 export type ProductSummary = {
@@ -77,12 +105,33 @@ function sortOffers(offers: ProviderProduct[]) {
   });
 }
 
-function createHistoryMessage({ stats }: { stats: PriceHistoryStats }) {
-  if (!stats.isSufficient) {
-    return "Recolectando datos. Volvé en unos días para ver la evolución real del precio.";
+function createHistoryMessage({
+  historyStatus = "empty",
+  stats,
+}: {
+  historyStatus?: PriceHistoryLoadStatus;
+  stats: PriceHistoryStats;
+}) {
+  if (historyStatus === "error") {
+    return "No pudimos consultar el historial de precios en este momento. El precio actual sigue visible.";
   }
 
-  return "El historial disponible todavia es limitado para este producto.";
+  if (stats.pointsCount === 0 || !stats.lastUpdatedAt) {
+    return "Todavía no hay historial registrado para este producto. Guardaremos las próximas capturas diarias.";
+  }
+
+  const latestLabel = formatDate(stats.lastUpdatedAt);
+
+  if (stats.pointsCount < 7) {
+    return `Último dato disponible: ${latestLabel}. Registramos ${stats.pointsCount} captura${stats.pointsCount === 1 ? "" : "s"} real${stats.pointsCount === 1 ? "" : "es"}; necesitamos al menos 7 días para graficar la tendencia.`;
+  }
+
+  if (!stats.isSufficient) {
+    return `Último dato disponible: ${latestLabel}. Mostramos la evolución sobre ${stats.pointsCount} capturas reales; con 14+ capturas habilitamos la recomendación completa.`;
+  }
+
+  const firstLabel = stats.firstRecordedAt ? formatDate(stats.firstRecordedAt) : latestLabel;
+  return `Historial calculado sobre ${stats.pointsCount} capturas reales (${firstLabel} al ${latestLabel}).`;
 }
 
 function toSummary(group: ProviderProduct[]): ProductSummary {
@@ -379,13 +428,17 @@ export function getMockProductDetailBySlug(
     offers,
     priceHistory,
     priceHistoryStats,
+    historyStatus: "empty",
     recommendation,
     dealQuality: detectDealQuality({
       currentPrice: bestOffer.price,
       history: priceHistory,
       categorySlug: bestOffer.categorySlug,
     }),
-    historyMessage: createHistoryMessage({ stats: priceHistoryStats }),
+    historyMessage: createHistoryMessage({
+      historyStatus: "empty",
+      stats: priceHistoryStats,
+    }),
     similarProducts,
   };
 }
@@ -548,13 +601,115 @@ async function getRealSimilarProducts(
     .slice(0, 4);
 }
 
-async function getRealProductDetailBySlug(
+async function getRealPriceHistoryForOfferIds(
+  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  offerIds: string[],
+): Promise<{ history: PriceHistoryPoint[]; status: PriceHistoryLoadStatus }> {
+  if (offerIds.length === 0) {
+    return { history: [], status: "empty" };
+  }
+
+  try {
+    const records = await prisma.priceHistory.findMany({
+      where: { offerId: { in: offerIds }, isDemo: false },
+      orderBy: { recordedAt: "asc" },
+      take: 500,
+    });
+
+    const points: PriceHistoryPoint[] = records.map((record) => ({
+      date: record.recordedAt.toISOString().slice(0, 10),
+      recordedAt: record.recordedAt.toISOString(),
+      price: Number(record.price),
+      currency: record.currency as CurrencyCode,
+      source: record.source,
+      isDemo: false,
+    }));
+    const aggregated = aggregateDailyMinPriceHistory(points);
+
+    return {
+      history: aggregated,
+      status: aggregated.length > 0 ? "ready" : "empty",
+    };
+  } catch (error) {
+    logger.error("Unable to load product price history.", {
+      error,
+      route: "productService.getRealPriceHistoryForOfferIds",
+    });
+    return { history: [], status: "error" };
+  }
+}
+
+function buildDetailFromOffers({
+  aiDescription = null,
+  brand,
+  categorySlug,
+  historyStatus,
+  imageUrl,
+  model,
+  name,
+  normalizedName,
+  offers,
+  priceHistory,
+  similarProducts,
+  slug,
+}: {
+  slug: string;
+  name: string;
+  normalizedName: string;
+  brand?: string | null;
+  model?: string | null;
+  categorySlug?: string | null;
+  imageUrl?: string | null;
+  aiDescription?: string | null;
+  offers: ProviderProduct[];
+  priceHistory: PriceHistoryPoint[];
+  historyStatus: PriceHistoryLoadStatus;
+  similarProducts: ProductSummary[];
+}): ProductDetail {
+  const sortedOffers = sortOffers(offers);
+  const bestOffer = sortedOffers[0];
+  const priceHistoryStats = calculatePriceHistoryStats(
+    priceHistory,
+    bestOffer.price,
+  );
+  const recommendation = getPurchaseRecommendation({
+    product: bestOffer,
+    history: priceHistory,
+    currentPrice: bestOffer.price,
+  });
+
+  return {
+    slug,
+    name,
+    normalizedName,
+    brand,
+    model,
+    categorySlug,
+    imageUrl,
+    aiDescription,
+    bestOffer,
+    offers: sortedOffers,
+    priceHistory,
+    priceHistoryStats,
+    historyStatus,
+    recommendation,
+    dealQuality: detectDealQuality({
+      currentPrice: bestOffer.price,
+      history: priceHistory,
+      categorySlug,
+    }),
+    historyMessage: createHistoryMessage({
+      historyStatus,
+      stats: priceHistoryStats,
+    }),
+    similarProducts,
+  };
+}
+
+async function getRealProductDetailFromDatabase(
   slug: string,
-): Promise<ProductDetail | null> {
-  const prisma = getPrismaClient();
-
-  if (!prisma) return null;
-
+  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+): Promise<ProductDetailLookupResult> {
   try {
     const product = await prisma.product.findFirst({
       where: { slug, deletedAt: null, isDemo: false },
@@ -564,11 +719,15 @@ async function getRealProductDetailBySlug(
       },
     });
 
-    if (!product) return null;
+    if (!product) {
+      return { status: "not_found" };
+    }
 
     const liveOffers = product.offers.filter((offer) => !offer.store.deletedAt);
 
-    if (liveOffers.length === 0) return null;
+    if (liveOffers.length === 0) {
+      return { status: "not_found" };
+    }
 
     const categorySlug = normalizeCategorySlug({
       name: product.name,
@@ -579,86 +738,195 @@ async function getRealProductDetailBySlug(
         dbToProviderProduct({ product, categorySlug, offer, store: offer.store }),
       ),
     );
-    const bestOffer = offers[0];
-    const priceHistory = await getRealPriceHistoryForOffer(
-      bestOffer.externalId,
-      bestOffer.storeSlug,
-    );
-    const priceHistoryStats = calculatePriceHistoryStats(
-      priceHistory,
-      bestOffer.price,
-    );
-    const recommendation = getPurchaseRecommendation({
-      product: bestOffer,
-      history: priceHistory,
-      currentPrice: bestOffer.price,
-    });
-    const similarProducts = await getRealSimilarProducts(prisma, product, categorySlug);
+    const { history: priceHistory, status: historyStatus } =
+      await getRealPriceHistoryForOfferIds(
+        prisma,
+        liveOffers.map((offer) => offer.id),
+      );
+    const similarProducts = await getRealSimilarProducts(
+      prisma,
+      product,
+      categorySlug,
+    ).catch(() => []);
 
     return {
-      slug: product.slug,
-      name: product.name,
-      normalizedName: product.normalizedName,
-      brand: product.brand,
-      model: product.model,
-      categorySlug,
-      imageUrl: product.imageUrl,
-      aiDescription: product.aiDescription,
-      bestOffer,
-      offers,
-      priceHistory,
-      priceHistoryStats,
-      recommendation,
-      dealQuality: detectDealQuality({
-        currentPrice: bestOffer.price,
-        history: priceHistory,
+      status: "found",
+      source: "database",
+      product: buildDetailFromOffers({
+        slug: product.slug,
+        name: product.name,
+        normalizedName: product.normalizedName,
+        brand: product.brand,
+        model: product.model,
         categorySlug,
+        imageUrl: product.imageUrl,
+        aiDescription: product.aiDescription,
+        offers,
+        priceHistory,
+        historyStatus,
+        similarProducts,
       }),
-      historyMessage: createHistoryMessage({ stats: priceHistoryStats }),
-      similarProducts,
     };
-  } catch {
-    return null;
+  } catch (error) {
+    logger.error("Unable to query product detail from database.", {
+      error,
+      route: "productService.getRealProductDetailFromDatabase",
+      metadata: { slug },
+    });
+    return { status: "database_error", reason: "query_failed" };
   }
 }
 
-export async function getProductDetailBySlug(slug: string): Promise<ProductDetail | null> {
-  // Productos reales persistidos (búsqueda + cron) tienen prioridad sobre el demo.
-  const realDetail = await getRealProductDetailBySlug(slug);
-
-  if (realDetail) return realDetail;
-
-  const mockDetail = getMockProductDetailBySlug(slug);
-
-  if (!mockDetail) return null;
-
-  // Persist fire-and-forget so the cron can refresh prices later
-  persistProductOfferView(mockDetail.bestOffer).catch(() => {});
-
-  const realHistory = await getRealPriceHistoryForOffer(
-    mockDetail.bestOffer.externalId,
-    mockDetail.bestOffer.storeSlug,
+async function resolveLiveProductBySlug(
+  slug: string,
+  deps: ProductDetailLookupDependencies,
+  shouldPersist: boolean,
+): Promise<ProductDetail | null> {
+  const providers = (deps.vtexProviders ?? vtexProviders).filter(
+    (provider) => !provider.blocked,
   );
+  if (providers.length === 0) return null;
 
-  if (realHistory.length === 0) return mockDetail;
+  const eanMatch = slug.match(/^ean-(\d{8,14})$/);
+  let candidates: ProviderProduct[] = [];
 
-  const priceHistoryStats = calculatePriceHistoryStats(realHistory, mockDetail.bestOffer.price);
-  const recommendation = getPurchaseRecommendation({
-    product: mockDetail.bestOffer,
-    history: realHistory,
-    currentPrice: mockDetail.bestOffer.price,
+  if (eanMatch) {
+    const ean = eanMatch[1];
+    const results = await Promise.all(
+      providers.map((provider) =>
+        provider.searchProductsByEan
+          ? provider.searchProductsByEan(ean)
+          : provider.searchProducts(ean),
+      ),
+    );
+    candidates = results.flat();
+  } else {
+    const query = slug.replace(/-/g, " ").trim();
+    if (query.length < 4) return null;
+    const results = await Promise.all(
+      providers.map((provider) => provider.searchProducts(query)),
+    );
+    candidates = results.flat();
+  }
+
+  if (candidates.length === 0) return null;
+
+  const groups = groupByConsistentVariant(candidates, (offer) => ({
+    brand: offer.brand,
+    ean: offer.ean,
+    name: offer.name,
+    slug: offer.slug,
+    storeSlug: offer.storeSlug,
+    title: offer.title,
+  }));
+
+  const exactGroup = groups.find((group) => group.slug === slug);
+  if (!exactGroup || exactGroup.items.length === 0) {
+    return null;
+  }
+
+  const offers = sortOffers(exactGroup.items);
+  const bestOffer = offers[0];
+
+  if (shouldPersist) {
+    const persistGroups = deps.persistGroups ?? persistSearchResultGroups;
+    await persistGroups([
+      {
+        canonicalKey: exactGroup.canonicalKey,
+        offers,
+        slug: exactGroup.slug,
+      },
+    ]).catch(() => undefined);
+  }
+
+  const categorySlug = normalizeCategorySlug({
+    name: bestOffer.name,
+    slug: bestOffer.categorySlug,
   });
 
-  return {
-    ...mockDetail,
-    priceHistory: realHistory,
-    priceHistoryStats,
-    recommendation,
-    dealQuality: detectDealQuality({
-      currentPrice: mockDetail.bestOffer.price,
-      history: realHistory,
-      categorySlug: mockDetail.bestOffer.categorySlug,
-    }),
-    historyMessage: createHistoryMessage({ stats: priceHistoryStats }),
-  };
+  return buildDetailFromOffers({
+    slug: exactGroup.slug,
+    name: bestOffer.name,
+    normalizedName: bestOffer.normalizedName,
+    brand: bestOffer.brand,
+    model: bestOffer.model,
+    categorySlug,
+    imageUrl: bestOffer.imageUrl,
+    offers,
+    priceHistory: [],
+    historyStatus: "empty",
+    similarProducts: [],
+  });
+}
+
+export async function getProductDetailResultBySlug(
+  slug: string,
+  deps: ProductDetailLookupDependencies = {},
+): Promise<ProductDetailLookupResult> {
+  const prisma =
+    deps.prismaClient !== undefined ? deps.prismaClient : getPrismaClient();
+
+  if (prisma) {
+    const dbResult = await getRealProductDetailFromDatabase(slug, prisma);
+    if (dbResult.status === "found" || dbResult.status === "database_error") {
+      // Si la base falló temporalmente, NUNCA devolvemos demo ni "no encontrado".
+      return dbResult;
+    }
+  }
+
+  const mockDetail = getMockProductDetailBySlug(slug);
+  if (mockDetail) {
+    if (!prisma) {
+      return { status: "found", product: mockDetail, source: "demo" };
+    }
+
+    const realHistory = await getRealPriceHistoryForOffer(
+      mockDetail.bestOffer.externalId,
+      mockDetail.bestOffer.storeSlug,
+    );
+
+    if (realHistory.length === 0) {
+      return { status: "found", product: mockDetail, source: "demo" };
+    }
+
+    return {
+      status: "found",
+      source: "demo",
+      product: buildDetailFromOffers({
+        slug: mockDetail.slug,
+        name: mockDetail.name,
+        normalizedName: mockDetail.normalizedName,
+        brand: mockDetail.brand,
+        model: mockDetail.model,
+        categorySlug: mockDetail.categorySlug,
+        imageUrl: mockDetail.imageUrl,
+        aiDescription: mockDetail.aiDescription,
+        offers: mockDetail.offers,
+        priceHistory: realHistory,
+        historyStatus: "ready",
+        similarProducts: mockDetail.similarProducts,
+      }),
+    };
+  }
+
+  if (deps.enableLiveFallback !== false) {
+    const liveDetail = await resolveLiveProductBySlug(
+      slug,
+      deps,
+      Boolean(prisma),
+    );
+    if (liveDetail) {
+      return { status: "found", product: liveDetail, source: "live" };
+    }
+  }
+
+  return { status: "not_found" };
+}
+
+export async function getProductDetailBySlug(
+  slug: string,
+  deps: ProductDetailLookupDependencies = {},
+): Promise<ProductDetail | null> {
+  const result = await getProductDetailResultBySlug(slug, deps);
+  return result.status === "found" ? result.product : null;
 }

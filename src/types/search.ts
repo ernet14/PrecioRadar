@@ -13,7 +13,15 @@ export type SearchResultItem = {
   bestOffer?: ProductOffer;
   matchType: MatchType;
   score: number;
+  detailAvailable?: boolean;
+  detailUnavailableReason?: string;
 };
+
+export type SearchPersistenceStatus =
+  | "ok"
+  | "database_unavailable"
+  | "error"
+  | "skipped";
 
 export type SearchResult = {
   query: string;
@@ -24,5 +32,6 @@ export type SearchResult = {
   status: SearchResultStatus;
   message?: string;
   usedDemoFallback: boolean;
+  persistenceStatus?: SearchPersistenceStatus;
   searchedAt: Date;
 };

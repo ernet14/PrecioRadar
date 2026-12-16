@@ -16,7 +16,10 @@ async function handleRefreshPrices(request: Request) {
   }
 
   const result = await snapshotCurrentPrices();
-  const compaction = await compactPriceHistory();
+  const compaction =
+    result.status === "completed"
+      ? await compactPriceHistory()
+      : { status: "skipped" as const, reason: `refresh_${result.status}` };
 
   const body = { ...result, compaction };
 

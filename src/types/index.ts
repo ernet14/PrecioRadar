@@ -14,6 +14,7 @@ export type {
 } from "@/types/product";
 export type { Recommendation, RecommendationLevel } from "@/types/recommendation";
 export type {
+  SearchPersistenceStatus,
   SearchResult,
   SearchResultItem,
   SearchResultStatus,

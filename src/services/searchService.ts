@@ -3,13 +3,17 @@ import {
   mockProvider,
   vtexProviders,
 } from "@/providers/stores";
-import { persistSearchResults } from "@/services/priceSnapshotService";
-import type { ProviderProduct } from "@/providers/stores";
+import {
+  persistSearchResultGroups,
+  type PersistSearchGroupInput,
+  type PersistSearchSummary,
+} from "@/services/priceSnapshotService";
+import type { ProviderProduct, StoreProvider } from "@/providers/stores";
 import {
   detectInputType,
-  getCanonicalProductKey,
+  groupByConsistentVariant,
+  normalizeEan,
   normalizeProductName,
-  slugify,
 } from "@/lib/utils";
 import { normalizeCategorySlug } from "@/data/categories";
 import type {
@@ -18,11 +22,24 @@ import type {
   ProductOffer,
   ProductWithOffers,
   Recommendation,
+  SearchPersistenceStatus,
   SearchResult,
   SearchResultItem,
   SearchResultStatus,
   Store,
 } from "@/types";
+
+export type SearchDependencies = {
+  mercadoLibreProvider?: StoreProvider;
+  vtexProviders?: StoreProvider[];
+  mockProvider?: StoreProvider;
+  persistGroups?: (
+    groups: PersistSearchGroupInput[],
+  ) => Promise<PersistSearchSummary>;
+};
+
+const VISIBLE_EXACT_LIMIT = 8;
+const VISIBLE_SIMILAR_LIMIT = 4;
 
 type ScoredProviderProduct = {
   product: ProviderProduct;
@@ -53,6 +70,7 @@ function createBaseResult({
   detectedType,
   exactMatches = [],
   message,
+  persistenceStatus,
   query,
   searchedAt,
   similarMatches = [],
@@ -66,6 +84,7 @@ function createBaseResult({
   status: SearchResultStatus;
   message?: string;
   usedDemoFallback: boolean;
+  persistenceStatus?: SearchPersistenceStatus;
   searchedAt: Date;
 }): SearchResult {
   return {
@@ -77,6 +96,7 @@ function createBaseResult({
     status,
     message,
     usedDemoFallback,
+    persistenceStatus,
     searchedAt,
   };
 }
@@ -309,9 +329,21 @@ function createRecommendation(
   };
 }
 
-function providerProductToSearchResultItem(
-  scoredProducts: ScoredProviderProduct[],
-): SearchResultItem {
+type GroupedSearchMatch = {
+  item: SearchResultItem;
+  canonicalKey: string | null;
+  rawOffers: ProviderProduct[];
+};
+
+function providerProductToSearchResultItem({
+  canonicalKey,
+  scoredProducts,
+  slug,
+}: {
+  slug: string;
+  canonicalKey: string | null;
+  scoredProducts: ScoredProviderProduct[];
+}): GroupedSearchMatch {
   const sortedProducts = [...scoredProducts].sort(
     (left, right) =>
       left.product.price - right.product.price || right.score - left.score,
@@ -319,12 +351,7 @@ function providerProductToSearchResultItem(
   const bestScoredProduct = sortedProducts[0];
   const product = bestScoredProduct.product;
   const normalizedName = product.normalizedName;
-  // Slug canónico (marca + SKU) para que la tarjeta enlace al mismo detalle que
-  // persiste el cron, fusionando las ofertas de varias tiendas.
-  const productSlug =
-    getCanonicalProductKey({ name: product.name, brand: product.brand, ean: product.ean }) ??
-    product.slug ??
-    slugify(product.name);
+  const productSlug = slug;
   const productId = `product-${productSlug}`;
   const offers: ProductOffer[] = sortedProducts.map(({ product: offerProduct }) => {
     const store = getStoreFromProviderProduct(offerProduct);
@@ -369,10 +396,15 @@ function providerProductToSearchResultItem(
   };
 
   return {
-    product: productWithOffers,
-    bestOffer,
-    matchType,
-    score,
+    canonicalKey,
+    item: {
+      product: productWithOffers,
+      bestOffer,
+      matchType,
+      score,
+      detailAvailable: product.isDemo ? true : undefined,
+    },
+    rawOffers: sortedProducts.map((entry) => entry.product),
   };
 }
 
@@ -408,12 +440,29 @@ function getNegatedTokens(productWords: string[]) {
   return negated;
 }
 
+function extractQueryEan(query: string): string | null {
+  const stripped = query.trim().replace(/^ean[-:\s]+/i, "");
+  return normalizeEan(stripped);
+}
+
 function scoreProduct(
   product: ProviderProduct,
   normalizedQuery: string,
+  queryEan: string | null = null,
 ): ScoredProviderProduct | null {
   if (!normalizedQuery) {
     return null;
+  }
+
+  const productEan = normalizeEan(product.ean);
+  if (queryEan && productEan && productEan === queryEan) {
+    return {
+      matchedTokenCount: 1,
+      product,
+      queryTokenCount: 1,
+      matchType: "exact",
+      score: 150,
+    };
   }
 
   const queryTokens = getQueryTokens(normalizedQuery);
@@ -543,70 +592,146 @@ function isRelevantSimilarMatch({
 
 function splitMatches(products: ProviderProduct[], query: string) {
   const normalizedQuery = normalizeProductName(query);
+  const queryEan = extractQueryEan(query);
   const scoredProducts = products
-    .map((product) => scoreProduct(product, normalizedQuery))
+    .map((product) => scoreProduct(product, normalizedQuery, queryEan))
     .filter((product): product is ScoredProviderProduct => Boolean(product))
     .sort(
       (left, right) =>
         right.score - left.score || left.product.price - right.product.price,
     );
-  const productGroups = new Map<string, ScoredProviderProduct[]>();
 
-  for (const scoredProduct of scoredProducts) {
-    // Agrupamos por clave canónica (marca + SKU) para fusionar el MISMO
-    // producto entre tiendas; si no hay SKU confiable caemos al nombre
-    // normalizado (comportamiento previo, sin agrupar cross-store).
-    const key =
-      getCanonicalProductKey({
-        name: scoredProduct.product.name,
-        brand: scoredProduct.product.brand,
-        ean: scoredProduct.product.ean,
-      }) ?? scoredProduct.product.normalizedName;
-    const currentGroup = productGroups.get(key) ?? [];
-    currentGroup.push(scoredProduct);
-    productGroups.set(key, currentGroup);
-  }
+  // Identidad consistente y segura por variante: solo agrupa entre tiendas
+  // cuando existe un identificador canónico confiable y especificaciones
+  // compatibles (almacenamiento, RAM, GPU, CPU).
+  const variantGroups = groupByConsistentVariant(scoredProducts, (entry) => ({
+    brand: entry.product.brand,
+    ean: entry.product.ean,
+    name: entry.product.name,
+    slug: entry.product.slug,
+    storeSlug: entry.product.storeSlug,
+    title: entry.product.title,
+  }));
 
-  const groupedMatches = Array.from(productGroups.values())
-    .map(providerProductToSearchResultItem)
+  const groupedMatches = variantGroups
+    .map((group) =>
+      providerProductToSearchResultItem({
+        canonicalKey: group.canonicalKey,
+        scoredProducts: group.items,
+        slug: group.slug,
+      }),
+    )
     .sort(
       (left, right) =>
-        right.score - left.score ||
-        (left.bestOffer?.price ?? 0) - (right.bestOffer?.price ?? 0),
+        right.item.score - left.item.score ||
+        (left.item.bestOffer?.price ?? 0) - (right.item.bestOffer?.price ?? 0),
     );
-  const exactMatches = groupedMatches.filter(
-    (product) => product.matchType === "exact",
+  const exactGroups = groupedMatches.filter(
+    (entry) => entry.item.matchType === "exact",
   );
+  const exactMatches = exactGroups.map((entry) => entry.item);
   const relevantCategories = getRelevantCategorySlugs({
     exactMatches,
     normalizedQuery,
   });
-  const similarMatches = groupedMatches.filter(
-    (product) =>
-      product.matchType === "similar" &&
+  const similarGroups = groupedMatches.filter(
+    (entry) =>
+      entry.item.matchType === "similar" &&
       isRelevantSimilarMatch({
-        item: product,
+        item: entry.item,
         relevantCategories,
       }),
   );
+  const similarMatches = similarGroups.map((entry) => entry.item);
 
   return {
+    exactGroups,
     exactMatches,
+    similarGroups,
     similarMatches,
   };
 }
 
-async function searchText(query: string, searchedAt: Date) {
-  // Consultamos todos los proveedores reales en paralelo. Las tiendas VTEX
-  // (Frávega, Cetrogar, Naldo, OnCity, Easy, Coppel, Carrefour, Jumbo) sí
-  // devuelven precios; el search de MercadoLibre está apagado por permisos
-  // (gate MERCADOLIBRE_SEARCH_ENABLED, default off → devuelve []; ver
-  // docs/mercadolibre-permiso-busqueda.md) y se suma solo si se reactiva.
-  // Cada provider captura sus errores y devuelve [], así que Promise.all nunca
-  // descarta resultados por culpa de una tienda caída o lenta.
+function orderGroupsForPersistence(
+  exactGroups: GroupedSearchMatch[],
+  similarGroups: GroupedSearchMatch[],
+): PersistSearchGroupInput[] {
+  const prioritized = [
+    ...exactGroups.slice(0, VISIBLE_EXACT_LIMIT),
+    ...similarGroups.slice(0, VISIBLE_SIMILAR_LIMIT),
+    ...exactGroups.slice(VISIBLE_EXACT_LIMIT),
+    ...similarGroups.slice(VISIBLE_SIMILAR_LIMIT),
+  ];
+
+  return prioritized.map((entry) => ({
+    canonicalKey: entry.canonicalKey,
+    offers: entry.rawOffers,
+    slug: entry.item.product.slug,
+  }));
+}
+
+function applyPersistenceSummary(
+  items: SearchResultItem[],
+  summary: PersistSearchSummary,
+): SearchResultItem[] {
+  const unavailableMessage =
+    summary.databaseStatus === "ok"
+      ? "La ficha comparativa no está disponible para este resultado. Podés abrir la oferta directo en la tienda."
+      : "No pudimos guardar la ficha en este momento. Podés abrir la oferta directo en la tienda.";
+
+  return items.map((item) => {
+    if (item.product.isDemo) {
+      return { ...item, detailAvailable: true };
+    }
+
+    const persistedSlug = summary.persistedSlugs.get(item.product.slug);
+    if (persistedSlug) {
+      const productId = `product-${persistedSlug}`;
+      return {
+        ...item,
+        detailAvailable: true,
+        detailUnavailableReason: undefined,
+        product: {
+          ...item.product,
+          id: productId,
+          slug: persistedSlug,
+          offers: item.product.offers.map((offer) => ({
+            ...offer,
+            productId,
+          })),
+        },
+        bestOffer: item.bestOffer ? { ...item.bestOffer, productId } : undefined,
+      };
+    }
+
+    return {
+      ...item,
+      detailAvailable: false,
+      detailUnavailableReason: unavailableMessage,
+    };
+  });
+}
+
+async function searchText(
+  query: string,
+  searchedAt: Date,
+  deps: SearchDependencies,
+) {
+  const mlProvider = deps.mercadoLibreProvider ?? mercadoLibreProvider;
+  const storeVtexProviders = deps.vtexProviders ?? vtexProviders;
+  const fallbackMockProvider = deps.mockProvider ?? mockProvider;
+  const persistGroups = deps.persistGroups ?? persistSearchResultGroups;
+  const queryEan = extractQueryEan(query);
+
+  // Consultamos todos los proveedores reales en paralelo. Si la consulta es un
+  // EAN, usamos además la búsqueda directa por código de barras en VTEX.
   const providerResults = await Promise.all([
-    mercadoLibreProvider.searchProducts(query),
-    ...vtexProviders.map((provider) => provider.searchProducts(query)),
+    mlProvider.searchProducts(query),
+    ...storeVtexProviders.map((provider) =>
+      queryEan && provider.searchProductsByEan
+        ? provider.searchProductsByEan(queryEan)
+        : provider.searchProducts(query),
+    ),
   ]);
   const realProducts = providerResults.flat();
   const realMatches = splitMatches(realProducts, query);
@@ -614,15 +739,21 @@ async function searchText(query: string, searchedAt: Date) {
     realMatches.exactMatches.length + realMatches.similarMatches.length;
 
   if (realTotal > 0) {
-    // Tracking demand-driven: persistimos fire-and-forget los productos que
-    // efectivamente matchearon, para que el cron acumule su historial real.
-    const matchedNames = new Set(
-      [...realMatches.exactMatches, ...realMatches.similarMatches].map(
-        (item) => item.product.normalizedName,
-      ),
+    // Persistimos ANTES de responder (priorizando los resultados visibles y
+    // todas las ofertas de cada grupo) para que «Ver comparación» abra la ficha
+    // al primer clic, al recargar y por URL directa.
+    const groupsToPersist = orderGroupsForPersistence(
+      realMatches.exactGroups,
+      realMatches.similarGroups,
     );
-    void persistSearchResults(
-      realProducts.filter((product) => matchedNames.has(product.normalizedName)),
+    const persistenceSummary = await persistGroups(groupsToPersist);
+    const exactMatches = applyPersistenceSummary(
+      realMatches.exactMatches,
+      persistenceSummary,
+    );
+    const similarMatches = applyPersistenceSummary(
+      realMatches.similarMatches,
+      persistenceSummary,
     );
 
     const storeNames = Array.from(
@@ -632,37 +763,51 @@ async function searchText(query: string, searchedAt: Date) {
       storeNames.length > 1
         ? `${storeNames.slice(0, -1).join(", ")} y ${storeNames.at(-1)}`
         : storeNames[0];
+    const message =
+      persistenceSummary.databaseStatus === "ok"
+        ? `Resultados reales obtenidos desde ${storesLabel}.`
+        : `Resultados reales obtenidos desde ${storesLabel}. Algunas fichas no se pudieron guardar temporalmente, pero los enlaces a las tiendas siguen disponibles.`;
+
     return createBaseResult({
       query,
       detectedType: "text",
-      ...realMatches,
+      exactMatches,
+      similarMatches,
       status: "ready",
-      message: `Resultados reales obtenidos desde ${storesLabel}.`,
+      message,
+      persistenceStatus: persistenceSummary.databaseStatus,
       usedDemoFallback: false,
       searchedAt,
     });
   }
 
-  const products = await mockProvider.searchProducts(query);
+  const products = await fallbackMockProvider.searchProducts(query);
   const matches = splitMatches(products, query);
   const total = matches.exactMatches.length + matches.similarMatches.length;
 
   return createBaseResult({
     query,
     detectedType: "text",
-    ...matches,
+    exactMatches: matches.exactMatches,
+    similarMatches: matches.similarMatches,
     status: "ready",
     message:
       total === 0
         ? "No encontramos resultados demo para esta busqueda."
         : "Resultados demo generados con mockProvider.",
+    persistenceStatus: "skipped",
     usedDemoFallback: true,
     searchedAt,
   });
 }
 
-async function searchGenericUrl(query: string, searchedAt: Date) {
-  const mockProduct = await mockProvider.getProductByUrl(query);
+async function searchGenericUrl(
+  query: string,
+  searchedAt: Date,
+  deps: SearchDependencies,
+) {
+  const fallbackMockProvider = deps.mockProvider ?? mockProvider;
+  const mockProduct = await fallbackMockProvider.getProductByUrl(query);
 
   if (mockProduct) {
     const matches = splitMatches([mockProduct], mockProduct.name);
@@ -670,9 +815,11 @@ async function searchGenericUrl(query: string, searchedAt: Date) {
     return createBaseResult({
       query,
       detectedType: "url",
-      ...matches,
+      exactMatches: matches.exactMatches,
+      similarMatches: matches.similarMatches,
       status: "ready",
       message: "URL encontrada en los datos demo.",
+      persistenceStatus: "skipped",
       usedDemoFallback: true,
       searchedAt,
     });
@@ -684,29 +831,44 @@ async function searchGenericUrl(query: string, searchedAt: Date) {
     status: "unsupported_url",
     message:
       "Por ahora solo preparamos URLs de MercadoLibre y URLs demo conocidas.",
+    persistenceStatus: "skipped",
     usedDemoFallback: true,
     searchedAt,
   });
 }
 
-async function searchMercadoLibreUrl(query: string, searchedAt: Date) {
-  const mercadoLibreProduct = await mercadoLibreProvider.getProductByUrl(query);
+async function searchMercadoLibreUrl(
+  query: string,
+  searchedAt: Date,
+  deps: SearchDependencies,
+) {
+  const mlProvider = deps.mercadoLibreProvider ?? mercadoLibreProvider;
+  const storeVtexProviders = deps.vtexProviders ?? vtexProviders;
+  const fallbackMockProvider = deps.mockProvider ?? mockProvider;
+  const persistGroups = deps.persistGroups ?? persistSearchResultGroups;
+
+  const mercadoLibreProduct = await mlProvider.getProductByUrl(query);
 
   if (mercadoLibreProduct) {
     const matches = splitMatches([mercadoLibreProduct], mercadoLibreProduct.name);
+    const persistenceSummary = await persistGroups(
+      orderGroupsForPersistence(matches.exactGroups, matches.similarGroups),
+    );
 
     return createBaseResult({
       query,
       detectedType: "mercadolibre_url",
-      ...matches,
+      exactMatches: applyPersistenceSummary(matches.exactMatches, persistenceSummary),
+      similarMatches: applyPersistenceSummary(matches.similarMatches, persistenceSummary),
       status: "ready",
       message: "Producto resuelto desde MercadoLibreProvider.",
+      persistenceStatus: persistenceSummary.databaseStatus,
       usedDemoFallback: false,
       searchedAt,
     });
   }
 
-  const mockProduct = await mockProvider.getProductByUrl(query);
+  const mockProduct = await fallbackMockProvider.getProductByUrl(query);
 
   if (mockProduct) {
     const matches = splitMatches([mockProduct], mockProduct.name);
@@ -714,9 +876,11 @@ async function searchMercadoLibreUrl(query: string, searchedAt: Date) {
     return createBaseResult({
       query,
       detectedType: "mercadolibre_url",
-      ...matches,
+      exactMatches: matches.exactMatches,
+      similarMatches: matches.similarMatches,
       status: "ready",
       message: "URL MercadoLibre demo encontrada en mockProvider.",
+      persistenceStatus: "skipped",
       usedDemoFallback: true,
       searchedAt,
     });
@@ -726,19 +890,24 @@ async function searchMercadoLibreUrl(query: string, searchedAt: Date) {
 
   if (fallbackQuery) {
     const providerResults = await Promise.all(
-      vtexProviders.map((provider) => provider.searchProducts(fallbackQuery)),
+      storeVtexProviders.map((provider) => provider.searchProducts(fallbackQuery)),
     );
     const fallbackProducts = providerResults.flat();
     const matches = splitMatches(fallbackProducts, fallbackQuery);
 
     if (matches.exactMatches.length + matches.similarMatches.length > 0) {
+      const persistenceSummary = await persistGroups(
+        orderGroupsForPersistence(matches.exactGroups, matches.similarGroups),
+      );
       return createBaseResult({
         query,
         detectedType: "mercadolibre_url",
-        ...matches,
+        exactMatches: applyPersistenceSummary(matches.exactMatches, persistenceSummary),
+        similarMatches: applyPersistenceSummary(matches.similarMatches, persistenceSummary),
         status: "ready",
         message:
           "No resolvimos el link de MercadoLibre; te mostramos productos equivalentes en otras tiendas.",
+        persistenceStatus: persistenceSummary.databaseStatus,
         usedDemoFallback: false,
         searchedAt,
       });
@@ -750,12 +919,16 @@ async function searchMercadoLibreUrl(query: string, searchedAt: Date) {
     detectedType: "mercadolibre_url",
     status: "mercadolibre_pending",
     message: "No pudimos resolver el link de MercadoLibre.",
+    persistenceStatus: "skipped",
     usedDemoFallback: true,
     searchedAt,
   });
 }
 
-export async function searchProducts(input: string): Promise<SearchResult> {
+export async function searchProducts(
+  input: string,
+  deps: SearchDependencies = {},
+): Promise<SearchResult> {
   const query = input.trim();
   const searchedAt = new Date();
 
@@ -765,6 +938,7 @@ export async function searchProducts(input: string): Promise<SearchResult> {
       detectedType: "text",
       status: "empty",
       message: "Ingresa un producto o pega un link para buscar.",
+      persistenceStatus: "skipped",
       usedDemoFallback: true,
       searchedAt,
     });
@@ -773,12 +947,12 @@ export async function searchProducts(input: string): Promise<SearchResult> {
   const detectedType = detectInputType(query);
 
   if (detectedType === "mercadolibre_url") {
-    return searchMercadoLibreUrl(query, searchedAt);
+    return searchMercadoLibreUrl(query, searchedAt, deps);
   }
 
   if (detectedType === "url") {
-    return searchGenericUrl(query, searchedAt);
+    return searchGenericUrl(query, searchedAt, deps);
   }
 
-  return searchText(query, searchedAt);
+  return searchText(query, searchedAt, deps);
 }

@@ -77,6 +77,33 @@ async function handleDataRadar(request: Request) {
 
   try {
     const result = await runBnaDataRadar();
+    if (result.status === "database_unavailable" || result.status === "error") {
+      const durationMs = Date.now() - startedAt;
+      logger.error("Scheduled job failed before persisting snapshots.", {
+        durationMs,
+        route: "api/internal/data-radar",
+        metadata: {
+          job: JOB_NAME,
+          reason: result.status,
+          rowsRead: result.rowsRead,
+          status: result.status,
+        },
+      });
+      return jsonWithApproximateSize(
+        {
+          durationMs,
+          job: JOB_NAME,
+          processed: 0,
+          reason: result.status,
+          rowsRead: result.rowsRead,
+          rowsWritten: 0,
+          skipped: 0,
+          status: result.status,
+        },
+        { status: result.status === "database_unavailable" ? 503 : 500 },
+      );
+    }
+
     const persistence = await persistBnaDataRadarSnapshots(result);
     const phase3Readiness = await buildPhase3ReadinessReport(result);
     const phase3Persistence = await persistPhase3ReadinessReport(phase3Readiness);

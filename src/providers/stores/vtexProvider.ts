@@ -308,6 +308,59 @@ export function createVtexProvider(config: VtexStoreConfig): StoreProvider {
       return products;
     },
 
+    async searchProductsByEan(ean: string) {
+      if (blocked) return [];
+      const digits = ean.replace(/\D/g, "");
+      if (digits.length < 8 || digits.length > 14) return [];
+
+      if (isCircuitOpen(circuitName)) {
+        return [];
+      }
+
+      const startedAt = performance.now();
+      const path = `/api/catalog_system/pub/products/search?fq=alternateIds_Ean:${encodeURIComponent(
+        digits,
+      )}${scParam}`;
+      const result = await fetchVtex(path);
+      const latencyMs = performance.now() - startedAt;
+
+      if (result.errorMessage || result.data === null) {
+        if (shouldOpenCircuitForVtexFailure(result.status, result.errorMessage)) {
+          recordCircuitFailure(circuitName);
+        }
+        await recordFailure("searchProductsByEan", result.errorMessage ?? "Sin datos.");
+        return [];
+      }
+
+      recordCircuitSuccess(circuitName);
+
+      if (!Array.isArray(result.data)) {
+        await recordFailure("searchProductsByEan", `${storeName} devolvió una respuesta inválida.`);
+        return [];
+      }
+
+      const products: ProviderProduct[] = [];
+      let invalid = 0;
+      for (const item of result.data) {
+        try {
+          products.push(provider.normalizeProductData(item));
+        } catch {
+          invalid += 1;
+        }
+      }
+
+      await recordProviderLog({
+        action: invalid > 0 ? "searchProductsByEan.partial" : "searchProductsByEan",
+        errorMessage: invalid > 0 ? `${invalid} resultados no se pudieron normalizar.` : undefined,
+        latencyMs,
+        provider: name,
+        status: "success",
+        storeSlug,
+      });
+
+      return products;
+    },
+
     async getProductByUrl(url: string) {
       if (blocked) return null;
       try {

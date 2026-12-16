@@ -62,6 +62,11 @@ function StatusMessage({ result }: { result: SearchResult }) {
     return null;
   }
 
+  const isDegraded =
+    !result.usedDemoFallback &&
+    (result.persistenceStatus === "error" ||
+      result.persistenceStatus === "database_unavailable");
+
   const title =
     result.status === "coming_soon"
       ? "Pr\u00f3ximamente"
@@ -69,12 +74,36 @@ function StatusMessage({ result }: { result: SearchResult }) {
         ? "URL no soportada"
         : result.status === "mercadolibre_pending"
           ? "MercadoLibre preparado"
-          : "Estado de b\u00fasqueda";
+          : isDegraded
+            ? "Fichas temporalmente limitadas"
+            : "Estado de b\u00fasqueda";
 
   return (
-    <Card className="border-emerald-100 bg-emerald-50 p-5 shadow-none">
-      <p className="text-sm font-semibold text-emerald-900">{title}</p>
-      <p className="mt-2 leading-7 text-emerald-900/80">{result.message}</p>
+    <Card
+      className={
+        isDegraded
+          ? "border-amber-200 bg-amber-50 p-5 shadow-none"
+          : "border-emerald-100 bg-emerald-50 p-5 shadow-none"
+      }
+    >
+      <p
+        className={
+          isDegraded
+            ? "text-sm font-semibold text-amber-950"
+            : "text-sm font-semibold text-emerald-900"
+        }
+      >
+        {title}
+      </p>
+      <p
+        className={
+          isDegraded
+            ? "mt-2 leading-7 text-amber-900/90"
+            : "mt-2 leading-7 text-emerald-900/80"
+        }
+      >
+        {result.message}
+      </p>
     </Card>
   );
 }
@@ -270,7 +299,7 @@ function ResultCard({
                       </div>
 
                       <div className="min-w-0">
-                        {item.product.slug && offerKey ? (
+                        {item.product.slug && offerKey && item.detailAvailable !== false ? (
                           <TrackProductButton
                             offerKey={offerKey}
                             fullWidth
@@ -279,7 +308,11 @@ function ResultCard({
                             trackingOverview={trackingOverview}
                             className="h-11 !bg-gradient-to-b !from-indigo-500 !to-indigo-600 px-3 text-sm hover:!from-indigo-500 hover:!to-indigo-700 focus-visible:outline-indigo-500"
                           />
-                        ) : null}
+                        ) : (
+                          <span className="inline-flex h-11 w-full items-center justify-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-center text-xs font-medium text-slate-500">
+                            Seguimiento no disponible
+                          </span>
+                        )}
                       </div>
                     </div>
                   );
@@ -304,16 +337,32 @@ function ResultCard({
               ) : null}
             </p>
             <div className="flex flex-col gap-2 lg:items-end">
-              {item.product.slug ? (
+              {item.product.slug && item.detailAvailable !== false ? (
                 <Link
                   className="inline-flex h-12 items-center justify-center rounded-lg bg-gradient-to-b from-indigo-500 to-indigo-600 px-6 text-sm font-semibold text-white shadow-[0_8px_20px_-8px_rgba(79,70,229,0.55)] transition hover:from-indigo-500 hover:to-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
                   href={`/producto/${item.product.slug}`}
                 >
                   Ver comparación
                 </Link>
+              ) : offer?.productUrl ? (
+                <div className="flex flex-col gap-2 lg:items-end">
+                  <OutboundOfferLink
+                    className="inline-flex h-12 items-center justify-center rounded-lg border border-indigo-200 bg-white px-5 text-sm font-semibold text-indigo-700 shadow-sm transition hover:border-indigo-300 hover:bg-indigo-50"
+                    href={offer.productUrl}
+                    itemId={item.product.slug}
+                    store={offer.store?.slug}
+                    value={offer.price}
+                  >
+                    Ver en {offer.store?.name ?? "la tienda"} →
+                  </OutboundOfferLink>
+                  <p className="max-w-xs text-xs text-amber-800 lg:text-right">
+                    {item.detailUnavailableReason ??
+                      "No pudimos resolver la ficha comparativa en este momento."}
+                  </p>
+                </div>
               ) : (
-                <span className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-400">
-                  Ver detalle
+                <span className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-500">
+                  Ficha no disponible por ahora
                 </span>
               )}
             </div>

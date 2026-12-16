@@ -13,6 +13,7 @@
 // Honesto por diseño: con pocos días el índice es casi plano; gana sentido a medida
 // que el cron diario acumula serie. `days`/`productsTracked` exponen la madurez.
 import { getPrismaClient } from "@/lib/prisma";
+import { logger } from "@/lib/logger";
 import { normalizeCategorySlug } from "@/data/categories";
 
 export type PriceIndexPoint = {
@@ -40,6 +41,7 @@ export type PriceIndexSourceRow = {
 };
 
 export type PriceIndexBatchResult = {
+  status: "ok" | "database_unavailable" | "error";
   rowsRead: number;
   scopes: Array<{ categorySlug: string | null; index: PriceIndexResult }>;
   truncated: boolean;
@@ -54,7 +56,7 @@ function toDayKey(day: Date): string {
   return new Date(day).toISOString().split("T")[0];
 }
 
-const EMPTY: PriceIndexResult = {
+export const EMPTY_PRICE_INDEX: PriceIndexResult = {
   points: [],
   baseDate: null,
   latestDate: null,
@@ -63,6 +65,8 @@ const EMPTY: PriceIndexResult = {
   productsTracked: 0,
   days: 0,
 };
+
+const EMPTY: PriceIndexResult = EMPTY_PRICE_INDEX;
 
 function buildPriceIndex(
   rows: PriceIndexSourceRow[],
@@ -138,6 +142,7 @@ export async function computePriceIndexes(
 
   if (!loadRows && !prisma) {
     return {
+      status: "database_unavailable",
       rowsRead: 0,
       scopes: requestedScopes.map((categorySlug) => ({ categorySlug, index: EMPTY })),
       truncated: false,
@@ -171,6 +176,7 @@ export async function computePriceIndexes(
     const rows = loadedRows.slice(0, MAX_PRICE_INDEX_ROWS);
 
     return {
+      status: "ok",
       rowsRead: rows.length,
       scopes: requestedScopes.map((categorySlug) => ({
         categorySlug,
@@ -178,8 +184,13 @@ export async function computePriceIndexes(
       })),
       truncated: loadedRows.length >= MAX_PRICE_INDEX_ROWS,
     };
-  } catch {
+  } catch (error) {
+    logger.error("Unable to compute price indexes.", {
+      error,
+      route: "priceIndexService.computePriceIndexes",
+    });
     return {
+      status: "error",
       rowsRead: 0,
       scopes: requestedScopes.map((categorySlug) => ({ categorySlug, index: EMPTY })),
       truncated: false,

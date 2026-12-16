@@ -11,6 +11,7 @@ import type {
 type PriceHistoryChartProps = {
   currentPrice: number;
   history: PriceHistoryPoint[];
+  historyStatus?: "ready" | "empty" | "error";
   initialStats: PriceHistoryStats;
 };
 
@@ -67,6 +68,7 @@ function calculateStats(
       firstPrice > 0 ? ((currentPrice - firstPrice) / firstPrice) * 100 : null,
     pointsCount: history.length,
     isSufficient: history.length >= 7,
+    firstRecordedAt: history[0].recordedAt,
     lastUpdatedAt: history[history.length - 1].recordedAt,
   };
 }
@@ -120,6 +122,7 @@ function StatCard({ label, value }: { label: string; value: string }) {
 export function PriceHistoryChart({
   currentPrice,
   history,
+  historyStatus = history.length > 0 ? "ready" : "empty",
   initialStats,
 }: PriceHistoryChartProps) {
   const [rangeDays, setRangeDays] = useState<PriceHistoryRangeDays>(30);
@@ -143,6 +146,8 @@ export function PriceHistoryChart({
     () => createChartGeometry(chartData),
     [chartData],
   );
+  const hasRealPoints = historyStatus !== "error" && stats.pointsCount > 0;
+  const hasChartableSeries = hasRealPoints && chartData.length >= 7;
 
   return (
     <div className="space-y-6">
@@ -178,16 +183,29 @@ export function PriceHistoryChart({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Mínimo" value={formatCurrencyARS(stats.minPrice)} />
-        <StatCard label="Máximo" value={formatCurrencyARS(stats.maxPrice)} />
+        <StatCard
+          label="Mínimo"
+          value={hasRealPoints ? formatCurrencyARS(stats.minPrice) : "Sin datos"}
+        />
+        <StatCard
+          label="Máximo"
+          value={hasRealPoints ? formatCurrencyARS(stats.maxPrice) : "Sin datos"}
+        />
         <StatCard
           label="Promedio"
-          value={formatCurrencyARS(stats.averagePrice)}
+          value={hasRealPoints ? formatCurrencyARS(stats.averagePrice) : "Sin datos"}
         />
-        <StatCard label="Variación" value={formatPercent(stats.variationPercent)} />
+        <StatCard
+          label="Variación"
+          value={hasRealPoints ? formatPercent(stats.variationPercent) : "Sin datos"}
+        />
       </div>
 
-      {stats.isSufficient ? (
+      {historyStatus === "error" ? (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-950">
+          No pudimos leer el historial de precios en este momento por un fallo temporal de lectura.
+        </div>
+      ) : hasChartableSeries ? (
         <div className="h-80 w-full rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex h-full flex-col">
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
@@ -229,14 +247,38 @@ export function PriceHistoryChart({
             </div>
           </div>
         </div>
+      ) : hasRealPoints ? (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-sm leading-6 text-slate-700">
+          <p className="font-semibold text-slate-900">
+            Serie en construcción ({stats.pointsCount} captura
+            {stats.pointsCount === 1 ? "" : "s"} real{stats.pointsCount === 1 ? "" : "es"})
+          </p>
+          <p className="mt-1 text-slate-600">
+            Necesitamos al menos 7 días con capturas reales para graficar la tendencia.
+          </p>
+          <ul className="mt-3 space-y-1 text-xs text-slate-600">
+            {chartData.map((point) => (
+              <li className="flex items-center justify-between" key={point.recordedAt}>
+                <span>{point.label}</span>
+                <span className="font-semibold text-slate-900">
+                  {formatCurrencyARS(point.price)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : (
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-sm leading-6 text-slate-600">
-          Recolectando datos. Volvé en unos días para ver la evolución del precio.
+          Todavía no hay datos históricos registrados para este producto. Guardaremos las próximas capturas diarias.
         </div>
       )}
 
       <p className="text-sm text-slate-500">
-        Última actualización: {formatDate(stats.lastUpdatedAt)}
+        {historyStatus === "error"
+          ? "Último dato histórico: no disponible por error de lectura."
+          : stats.lastUpdatedAt
+            ? `Último dato disponible: ${formatDate(stats.lastUpdatedAt)}`
+            : "Sin capturas históricas registradas todavía."}
       </p>
     </div>
   );

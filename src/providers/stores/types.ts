@@ -49,6 +49,7 @@ export interface StoreProvider {
   // 403 persistente y no deben generar reintentos.
   blocked?: boolean;
   searchProducts(query: string): Promise<ProviderProduct[]>;
+  searchProductsByEan?(ean: string): Promise<ProviderProduct[]>;
   getProductByUrl(url: string): Promise<ProviderProduct | null>;
   getCurrentPrice(input: ProviderPriceInput): Promise<ProviderPrice | null>;
   normalizeProductData(data: unknown): ProviderProduct;

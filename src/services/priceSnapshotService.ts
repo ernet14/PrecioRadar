@@ -2,7 +2,14 @@ import { getPrismaClient } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import { providerByStoreSlug } from "@/providers/stores";
 import type { ProviderProduct } from "@/providers/stores/types";
-import { getCanonicalProductKey, slugify } from "@/lib/utils";
+import {
+  areVariantSpecsCompatible,
+  extractVariantSpecs,
+  formatVariantSuffix,
+  resolveProductIdentity,
+  slugify,
+  type VariantSpecs,
+} from "@/lib/utils";
 import { normalizeCategorySlug, isFoodProduct } from "@/data/categories";
 
 export type SnapshotResult = {
@@ -13,8 +20,29 @@ export type SnapshotResult = {
   outliers: number;
 };
 
+export type PersistOfferViewResult =
+  | { ok: true; slug: string }
+  | {
+      ok: false;
+      slug: null;
+      reason: "demo" | "filtered" | "deleted" | "database_unavailable" | "error";
+    };
+
+export type PersistSearchGroupInput = {
+  slug: string;
+  canonicalKey?: string | null;
+  offers: ProviderProduct[];
+};
+
+export type PersistSearchSummary = {
+  persistedSlugs: Map<string, string>;
+  failedSlugs: Set<string>;
+  databaseStatus: "ok" | "database_unavailable" | "error";
+};
+
 const OUTLIER_LOWER_RATIO = 0.5;
 const OUTLIER_UPPER_RATIO = 1.5;
+const DEFAULT_SEARCH_PERSIST_TIMEOUT_MS = 4_500;
 
 function isOutlier(newPrice: number, lastPrice: number) {
   if (lastPrice <= 0) return false;
@@ -57,23 +85,84 @@ async function ensureCategory(
   });
 }
 
-async function ensureProduct(
+function hasIncompatibleSiblingOffers(
+  offers: Array<{ id: string; title: string }>,
+  offerSpecs: VariantSpecs,
+  excludeOfferId?: string,
+) {
+  return offers.some((candidate) => {
+    if (excludeOfferId && candidate.id === excludeOfferId) return false;
+    return !areVariantSpecsCompatible(extractVariantSpecs(candidate.title), offerSpecs);
+  });
+}
+
+function buildDisambiguatedSlug(
+  baseSlug: string,
+  offer: ProviderProduct,
+  offerSpecs: VariantSpecs,
+) {
+  const variantSuffix = formatVariantSuffix(offerSpecs);
+  if (variantSuffix && !baseSlug.endsWith(variantSuffix)) {
+    return `${baseSlug}-${variantSuffix}`;
+  }
+  const storeSuffix = slugify(offer.storeSlug);
+  if (storeSuffix && !baseSlug.endsWith(storeSuffix)) {
+    return `${baseSlug}-${storeSuffix}`;
+  }
+  return `${baseSlug}-${slugify(offer.externalId)}`;
+}
+
+async function ensureProductForVariant(
   prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
   offer: ProviderProduct,
   categoryId: string,
+  storeId: string,
+  targetSlug: string,
+  canonicalKey: string | null,
+  offerSpecs: VariantSpecs,
 ) {
-  // Slug canónico (marca + SKU) cuando existe: hace que la MISMA oferta de
-  // distintas tiendas caiga en un único Product y se compare entre tiendas.
-  // Si no hay SKU confiable, cae al slug por nombre (sin agrupar cross-store).
-  const productSlug =
-    getCanonicalProductKey({ name: offer.name, brand: offer.brand, ean: offer.ean }) ??
-    offer.slug ??
-    slugify(offer.name);
+  let candidateSlug = targetSlug;
+
+  const existingBySlug = await prisma.product.findUnique({
+    where: { slug: candidateSlug },
+    include: {
+      offers: {
+        where: { isDemo: false },
+        select: { id: true, storeId: true, title: true },
+      },
+    },
+  });
+
+  if (existingBySlug) {
+    if (existingBySlug.deletedAt) {
+      return existingBySlug;
+    }
+
+    const incompatibleVariant = hasIncompatibleSiblingOffers(
+      existingBySlug.offers,
+      offerSpecs,
+    );
+    const unverifiedCrossStoreCollision =
+      canonicalKey === null &&
+      existingBySlug.offers.some((existingOffer) => existingOffer.storeId !== storeId);
+
+    if (!incompatibleVariant && !unverifiedCrossStoreCollision) {
+      if (!existingBySlug.imageUrl && offer.imageUrl) {
+        return prisma.product.update({
+          where: { id: existingBySlug.id },
+          data: { imageUrl: offer.imageUrl },
+        });
+      }
+      return existingBySlug;
+    }
+
+    candidateSlug = buildDisambiguatedSlug(targetSlug, offer, offerSpecs);
+  }
 
   return prisma.product.upsert({
-    where: { slug: productSlug },
+    where: { slug: candidateSlug },
     create: {
-      slug: productSlug,
+      slug: candidateSlug,
       name: offer.name,
       normalizedName: offer.normalizedName,
       brand: offer.brand ?? null,
@@ -82,38 +171,105 @@ async function ensureProduct(
       imageUrl: offer.imageUrl ?? null,
       isDemo: false,
     },
-    update: { imageUrl: offer.imageUrl ?? null },
+    update: offer.imageUrl ? { imageUrl: offer.imageUrl } : {},
   });
 }
 
 async function upsertOffer(
   prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
   offer: ProviderProduct,
-  productId: string,
+  categoryId: string,
   storeId: string,
+  targetSlug: string,
+  canonicalKey: string | null,
+  offerSpecs: VariantSpecs,
 ) {
   const existing = await prisma.productOffer.findFirst({
     where: { storeId, externalId: offer.externalId },
+    include: {
+      product: {
+        include: {
+          offers: {
+            where: { isDemo: false },
+            select: { id: true, storeId: true, title: true },
+          },
+        },
+      },
+    },
   });
 
+  if (existing && !existing.product.deletedAt && !existing.product.isDemo) {
+    const existingHasConflict = hasIncompatibleSiblingOffers(
+      existing.product.offers,
+      offerSpecs,
+      existing.id,
+    );
+    const existingHasUnverifiedCrossStore =
+      canonicalKey === null &&
+      existing.product.offers.some(
+        (sibling) => sibling.id !== existing.id && sibling.storeId !== storeId,
+      );
+
+    // Preservamos el Product existente si sigue siendo coherente y no hay clave
+    // canónica nueva que justifique consolidar: así no rompemos enlaces válidos
+    // previos (ej. msi-rtx5070) ni partimos su historial.
+    const shouldKeepExistingProduct =
+      (existing.product.slug === targetSlug &&
+        !existingHasConflict &&
+        !existingHasUnverifiedCrossStore) ||
+      (!existingHasConflict &&
+        !existingHasUnverifiedCrossStore &&
+        canonicalKey === null);
+
+    if (shouldKeepExistingProduct) {
+      const updatedOffer = await prisma.productOffer.update({
+        where: { id: existing.id },
+        data: {
+          title: offer.title,
+          price: offer.price,
+          productUrl: offer.productUrl,
+          imageUrl: offer.imageUrl ?? existing.imageUrl,
+          available: offer.available,
+          lastCheckedAt: offer.lastCheckedAt,
+        },
+      });
+      return { product: existing.product, productOffer: updatedOffer };
+    }
+  }
+
+  const product = await ensureProductForVariant(
+    prisma,
+    offer,
+    categoryId,
+    storeId,
+    targetSlug,
+    canonicalKey,
+    offerSpecs,
+  );
+
+  if (product.deletedAt) {
+    return null;
+  }
+
   if (existing) {
-    return prisma.productOffer.update({
+    const updatedOffer = await prisma.productOffer.update({
       where: { id: existing.id },
-      // Reasignamos productId: si la oferta venía bajo un Product viejo (slug
-      // por nombre) la consolidamos en el Product canónico. El historial sigue
-      // ligado por offerId, así que no se pierde.
       data: {
-        productId,
+        productId: product.id,
+        title: offer.title,
         price: offer.price,
+        productUrl: offer.productUrl,
+        imageUrl: offer.imageUrl ?? existing.imageUrl,
         available: offer.available,
         lastCheckedAt: offer.lastCheckedAt,
       },
     });
+    return { product, productOffer: updatedOffer };
   }
 
-  return prisma.productOffer.create({
+  const createdOffer = await prisma.productOffer.create({
     data: {
-      productId,
+      productId: product.id,
       storeId,
       externalId: offer.externalId,
       title: offer.title,
@@ -127,6 +283,8 @@ async function upsertOffer(
       lastCheckedAt: offer.lastCheckedAt,
     },
   });
+
+  return { product, productOffer: createdOffer };
 }
 
 async function recordTodayPriceHistory(
@@ -160,17 +318,28 @@ async function recordTodayPriceHistory(
   }
 }
 
-// Llamar fire-and-forget cuando el usuario ve un producto o aparece en búsqueda.
-// Persiste en DB (cualquier provider real) para que el cron tenga qué actualizar.
-export async function persistProductOfferView(offer: ProviderProduct): Promise<void> {
-  if (offer.isDemo || !offer.externalId) return;
+export async function persistProductOfferViewResult(
+  offer: ProviderProduct,
+  opts?: {
+    preferredSlug?: string;
+    canonicalKey?: string | null;
+    prismaClient?: ReturnType<typeof getPrismaClient>;
+  },
+): Promise<PersistOfferViewResult> {
+  if (offer.isDemo || !offer.externalId) {
+    return { ok: false, slug: null, reason: "demo" };
+  }
   // Sin alimentos por ahora: red de seguridad central para que ni la búsqueda en
   // vivo (súper Día/Vea/Jumbo/Carrefour/Más Online) meta comida en el catálogo.
-  if (isFoodProduct(offer.name)) return;
+  if (isFoodProduct(offer.name)) {
+    return { ok: false, slug: null, reason: "filtered" };
+  }
 
-  const prisma = getPrismaClient();
+  const prisma = opts?.prismaClient !== undefined ? opts.prismaClient : getPrismaClient();
 
-  if (!prisma) return;
+  if (!prisma) {
+    return { ok: false, slug: null, reason: "database_unavailable" };
+  }
 
   try {
     const store = await ensureStore(
@@ -180,7 +349,9 @@ export async function persistProductOfferView(offer: ProviderProduct): Promise<v
       getStoreBaseUrl(offer.productUrl),
     );
 
-    if (store.deletedAt) return;
+    if (store.deletedAt) {
+      return { ok: false, slug: null, reason: "deleted" };
+    }
 
     const categorySlug = normalizeCategorySlug({
       name: offer.name,
@@ -188,29 +359,139 @@ export async function persistProductOfferView(offer: ProviderProduct): Promise<v
     }) ?? "general";
     const category = await ensureCategory(prisma, categorySlug, categorySlug);
 
-    if (category.deletedAt) return;
+    if (category.deletedAt) {
+      return { ok: false, slug: null, reason: "deleted" };
+    }
 
-    const product = await ensureProduct(prisma, offer, category.id);
+    const identity = resolveProductIdentity({
+      brand: offer.brand,
+      ean: offer.ean,
+      name: offer.name,
+      slug: offer.slug,
+      storeSlug: offer.storeSlug,
+      title: offer.title,
+    });
+    const targetSlug = opts?.preferredSlug ?? identity.slug;
+    const canonicalKey =
+      opts?.canonicalKey !== undefined ? opts.canonicalKey : identity.canonicalKey;
 
-    if (product.deletedAt) return;
+    const upserted = await upsertOffer(
+      prisma,
+      offer,
+      category.id,
+      store.id,
+      targetSlug,
+      canonicalKey,
+      identity.specs,
+    );
 
-    const productOffer = await upsertOffer(prisma, offer, product.id, store.id);
+    if (!upserted) {
+      return { ok: false, slug: null, reason: "deleted" };
+    }
 
     await recordTodayPriceHistory(
       prisma,
-      productOffer.id,
-      product.id,
+      upserted.productOffer.id,
+      upserted.product.id,
       store.id,
       offer,
       `${offer.provider}-view`,
     );
-  } catch {
-    // fire-and-forget: no propagamos errores de persistencia
+
+    return { ok: true, slug: upserted.product.slug };
+  } catch (error) {
+    logger.error("Unable to persist product offer view.", {
+      error,
+      route: "priceSnapshotService.persistProductOfferViewResult",
+      metadata: { storeSlug: offer.storeSlug },
+    });
+    return { ok: false, slug: null, reason: "error" };
   }
 }
 
-// Persiste un lote de ofertas reales de una búsqueda (demand-driven tracking):
-// solo se trackea lo que la gente busca. Fire-and-forget, deduplicado y acotado.
+// Persiste en DB (cualquier provider real) para que el cron tenga qué actualizar.
+export async function persistProductOfferView(offer: ProviderProduct): Promise<void> {
+  await persistProductOfferViewResult(offer);
+}
+
+// Persiste los grupos visibles de una búsqueda respetando identidad de variante
+// y devolviendo qué slugs quedaron efectivamente guardados en la base.
+export async function persistSearchResultGroups(
+  groups: PersistSearchGroupInput[],
+  opts?: {
+    maxOffers?: number;
+    timeoutMs?: number;
+    persistOffer?: (
+      offer: ProviderProduct,
+      options?: { preferredSlug?: string; canonicalKey?: string | null },
+    ) => Promise<PersistOfferViewResult>;
+  },
+): Promise<PersistSearchSummary> {
+  const maxOffers = opts?.maxOffers ?? MAX_PERSIST_PER_SEARCH;
+  const timeoutMs = opts?.timeoutMs ?? DEFAULT_SEARCH_PERSIST_TIMEOUT_MS;
+  const persistOffer = opts?.persistOffer ?? persistProductOfferViewResult;
+
+  const persistedSlugs = new Map<string, string>();
+  const failedSlugs = new Set<string>();
+  let databaseStatus: PersistSearchSummary["databaseStatus"] = "ok";
+
+  const seenOfferKeys = new Set<string>();
+  let persistedOfferCount = 0;
+  let consecutiveDbErrors = 0;
+  const deadline = Date.now() + timeoutMs;
+
+  for (const group of groups) {
+    let groupPersistedSlug: string | null = null;
+    let groupAttempted = false;
+
+    for (const offer of group.offers) {
+      if (offer.isDemo || !offer.externalId) continue;
+      const offerKey = `${offer.storeSlug}:${offer.externalId}`;
+      if (seenOfferKeys.has(offerKey)) continue;
+      seenOfferKeys.add(offerKey);
+
+      if (persistedOfferCount >= maxOffers || Date.now() >= deadline) {
+        if (!groupPersistedSlug) failedSlugs.add(group.slug);
+        break;
+      }
+
+      if (databaseStatus === "database_unavailable" || consecutiveDbErrors >= 2) {
+        if (!groupPersistedSlug) failedSlugs.add(group.slug);
+        break;
+      }
+
+      groupAttempted = true;
+      persistedOfferCount += 1;
+
+      const result = await persistOffer(offer, {
+        preferredSlug: groupPersistedSlug ?? group.slug,
+        canonicalKey: group.canonicalKey,
+      });
+
+      if (result.ok) {
+        consecutiveDbErrors = 0;
+        if (!groupPersistedSlug) groupPersistedSlug = result.slug;
+      } else if (result.reason === "database_unavailable") {
+        databaseStatus = "database_unavailable";
+        break;
+      } else if (result.reason === "error") {
+        databaseStatus = "error";
+        consecutiveDbErrors += 1;
+      }
+    }
+
+    if (groupPersistedSlug) {
+      persistedSlugs.set(group.slug, groupPersistedSlug);
+      failedSlugs.delete(group.slug);
+    } else if (groupAttempted || group.offers.length > 0) {
+      failedSlugs.add(group.slug);
+    }
+  }
+
+  return { persistedSlugs, failedSlugs, databaseStatus };
+}
+
+// Compatibilidad: persiste un lote plano de ofertas reales (deduplicado y acotado).
 export async function persistSearchResults(offers: ProviderProduct[]): Promise<void> {
   const unique = new Map<string, ProviderProduct>();
   for (const offer of offers) {
@@ -218,12 +499,9 @@ export async function persistSearchResults(offers: ProviderProduct[]): Promise<v
     unique.set(`${offer.storeSlug}:${offer.externalId}`, offer);
   }
 
-  // Secuencial a propósito: upserts paralelos de Store/Category/Product
-  // compartidos producen carreras (unique violation) porque el upsert de
-  // Prisma no es atómico. Es fire-and-forget, no bloquea la respuesta.
   const capped = Array.from(unique.values()).slice(0, MAX_PERSIST_PER_SEARCH);
   for (const offer of capped) {
-    await persistProductOfferView(offer);
+    await persistProductOfferViewResult(offer);
   }
 }
 

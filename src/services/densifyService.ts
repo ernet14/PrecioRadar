@@ -1,7 +1,10 @@
 import { vtexProviders } from "@/providers/stores/vtexStores";
 import type { ProviderProduct } from "@/providers/stores/types";
 import { getPrismaClient } from "@/lib/prisma";
-import { getCanonicalProductKey, normalizeProductName } from "@/lib/utils";
+import {
+  groupByConsistentVariant,
+  normalizeProductName,
+} from "@/lib/utils";
 import { normalizeCategorySlug, isFoodProduct } from "@/data/categories";
 import { persistProductOfferView } from "@/services/priceSnapshotService";
 
@@ -99,25 +102,22 @@ function groupCandidates(
   products: ProviderProduct[],
   opts: { targetCategories: Set<string>; minStores: number; maxGroups: number; junkFloor: number },
 ): DensifyCandidateGroup[] {
-  const byKey = new Map<string, ProviderProduct[]>();
+  const eligibleProducts = products.filter((product) =>
+    isCandidateOffer(product, opts.targetCategories, opts.junkFloor),
+  );
+  const consistentGroups = groupByConsistentVariant(eligibleProducts, (product) => ({
+    brand: product.brand,
+    ean: product.ean,
+    name: product.name,
+    slug: product.slug,
+    storeSlug: product.storeSlug,
+    title: product.title,
+  })).filter((group) => group.canonicalKey !== null);
 
-  for (const product of products) {
-    if (!isCandidateOffer(product, opts.targetCategories, opts.junkFloor)) continue;
-    const key = getCanonicalProductKey({
-      brand: product.brand,
-      ean: product.ean,
-      name: product.name,
-    });
-    if (!key) continue;
-    const current = byKey.get(key) ?? [];
-    current.push(product);
-    byKey.set(key, current);
-  }
-
-  return Array.from(byKey.entries())
-    .map(([key, offers]): DensifyCandidateGroup => {
+  return consistentGroups
+    .map((group): DensifyCandidateGroup => {
       const storeMap = new Map<string, ProviderProduct>();
-      for (const offer of offers.sort((left, right) => left.price - right.price)) {
+      for (const offer of [...group.items].sort((left, right) => left.price - right.price)) {
         if (!storeMap.has(offer.storeSlug)) storeMap.set(offer.storeSlug, offer);
       }
       const uniqueOffers = Array.from(storeMap.values());
@@ -127,7 +127,7 @@ function groupCandidates(
 
       return {
         categorySlug: getCategorySlug(uniqueOffers[0]),
-        key,
+        key: group.slug,
         maxPrice,
         minPrice,
         offers: uniqueOffers,

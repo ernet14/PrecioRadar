@@ -1,6 +1,6 @@
+import { cache, type CSSProperties } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import { Container } from "@/components/layout/Container";
 import { AlertFeedback } from "@/components/alerts/AlertFeedback";
@@ -30,7 +30,7 @@ import { formatCurrencyARS, formatDate, slugify } from "@/lib/utils";
 import { getCurrentUser } from "@/lib/supabase/auth";
 import { buildOfferClickHref } from "@/services/clickTrackingService";
 import {
-  getProductDetailBySlug,
+  getProductDetailResultBySlug,
   type ProductDetail,
   type ProductSummary,
 } from "@/services/productService";
@@ -70,17 +70,33 @@ const offerGridStyle = {
   "--offer-grid": "minmax(220px, 1fr) 125px 110px 120px 150px",
 } as CSSProperties;
 
+const loadProductDetail = cache((slug: string) =>
+  getProductDetailResultBySlug(slug),
+);
+
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const product = await getProductDetailBySlug(slug);
+  const result = await loadProductDetail(slug);
 
-  if (!product) {
-    return { title: "Producto no encontrado" };
+  if (result.status === "database_error") {
+    return {
+      title: "Ficha temporalmente no disponible",
+      robots: { follow: false, index: false },
+    };
   }
+
+  if (result.status === "not_found") {
+    return {
+      title: "Producto no encontrado",
+      robots: { follow: false, index: false },
+    };
+  }
+
+  const product = result.product;
 
   const title = `${product.name} - Mejor precio en Argentina`;
   const description =
@@ -156,13 +172,13 @@ function NotFoundState() {
     <main className="bg-slate-50 py-12 text-slate-950">
       <Container>
         <Card className="mx-auto max-w-2xl p-8 text-center">
-          <Badge variant="neutral">Producto no disponible</Badge>
+          <Badge variant="neutral">Producto no encontrado</Badge>
           <h1 className="mt-5 text-3xl font-semibold text-slate-950">
             No encontramos este producto
           </h1>
           <p className="mt-3 leading-7 text-slate-600">
-            Puede que el link sea incorrecto o que el producto todavia no este
-            cargado en los datos demo.
+            Puede que el enlace sea incorrecto o que el producto ya no esté
+            disponible en las tiendas monitoreadas.
           </p>
           <Link
             className="mt-6 inline-flex h-12 items-center justify-center rounded-lg bg-slate-950 px-5 text-sm font-semibold text-white transition hover:bg-slate-800"
@@ -170,6 +186,40 @@ function NotFoundState() {
           >
             Volver a buscar
           </Link>
+        </Card>
+      </Container>
+    </main>
+  );
+}
+
+function DatabaseErrorState({ slug }: { slug: string }) {
+  return (
+    <main className="bg-slate-50 py-12 text-slate-950">
+      <Container>
+        <Card className="mx-auto max-w-2xl border-amber-200 bg-white p-8 text-center">
+          <Badge variant="neutral">Error temporal</Badge>
+          <h1 className="mt-5 text-3xl font-semibold text-slate-950">
+            No pudimos consultar esta ficha en este momento
+          </h1>
+          <p className="mt-3 leading-7 text-slate-600">
+            La consulta a la base de datos falló temporalmente. Esto no significa
+            que el producto no exista: reintentá en unos instantes o volvé a
+            buscarlo para abrir la oferta directo en la tienda.
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <Link
+              className="inline-flex h-12 items-center justify-center rounded-lg bg-slate-950 px-5 text-sm font-semibold text-white transition hover:bg-slate-800"
+              href={`/producto/${encodeURIComponent(slug)}`}
+            >
+              Reintentar
+            </Link>
+            <Link
+              className="inline-flex h-12 items-center justify-center rounded-lg border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+              href="/buscar"
+            >
+              Volver a buscar
+            </Link>
+          </div>
         </Card>
       </Container>
     </main>
@@ -215,7 +265,11 @@ function ActionPanel({
         <PushToggle className="w-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-50" />
       </div>
       <p className="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-xs font-medium leading-5 text-slate-500">
-        Ultima actualizacion: {formatDate(product.priceHistoryStats.lastUpdatedAt)}
+        {product.priceHistoryStats.lastUpdatedAt
+          ? `Último dato histórico: ${formatDate(product.priceHistoryStats.lastUpdatedAt)}`
+          : product.bestOffer.lastCheckedAt
+            ? `Precio consultado en tienda: ${formatDate(product.bestOffer.lastCheckedAt)}`
+            : "Sin capturas históricas registradas todavía."}
       </p>
     </Card>
   );
@@ -312,13 +366,17 @@ function OfferRow({
   offer,
   productSlug,
   trackingOverview,
+  useDirectStoreLink = false,
 }: {
   offer: ProviderProduct;
   productSlug: string;
   trackingOverview: TrackingOverview;
+  useDirectStoreLink?: boolean;
 }) {
   const offerKey = getOfferKey(offer);
-  const offerHref = buildOfferClickHref({ offerKey, productSlug });
+  const offerHref = useDirectStoreLink
+    ? offer.productUrl
+    : buildOfferClickHref({ offerKey, productSlug });
 
   return (
     <div
@@ -433,11 +491,18 @@ export default async function ProductoPage({
 }: ProductoPageProps) {
   const { slug } = await params;
   const queryParams = await searchParams;
-  const product = await getProductDetailBySlug(slug);
+  const lookup = await loadProductDetail(slug);
 
-  if (!product) {
+  if (lookup.status === "database_error") {
+    return <DatabaseErrorState slug={slug} />;
+  }
+
+  if (lookup.status === "not_found") {
     return <NotFoundState />;
   }
+
+  const product = lookup.product;
+  const useDirectStoreLink = lookup.source === "live";
 
   const user = await getCurrentUser();
   const [trackingOverview, alertOverview, allPromos, voteSummary, reviewSummary, reviews] =
@@ -618,6 +683,7 @@ export default async function ProductoPage({
               <PriceHistoryChart
                 currentPrice={product.bestOffer.price}
                 history={product.priceHistory}
+                historyStatus={product.historyStatus}
                 initialStats={product.priceHistoryStats}
               />
               <div className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm leading-6 text-blue-900/80">
@@ -660,9 +726,10 @@ export default async function ProductoPage({
                 {product.offers.map((offer) => (
                   <OfferRow
                     offer={offer}
-                    key={offer.externalId}
+                    key={`${offer.storeSlug}:${offer.externalId}`}
                     productSlug={product.slug}
                     trackingOverview={trackingOverview}
+                    useDirectStoreLink={useDirectStoreLink}
                   />
                 ))}
               </div>

@@ -20,19 +20,241 @@ export function slugify(text: string) {
 // agruparían productos DISTINTOS (ej. 128GB vs 256GB).
 const MIN_CANONICAL_TOKEN_LENGTH = 6;
 
-// Token de modelo/SKU "fuerte": mezcla letras y dígitos. Es lo más confiable
-// para identificar el MISMO producto entre tiendas que lo nombran distinto.
-// Devuelve el más largo (el más específico) o null si no hay ninguno.
+// Tokens alfanuméricos de >= 6 caracteres que describen componentes, capacidades,
+// familias o especificaciones genéricas — NO identifican una variante única del
+// producto y mezclarían configuraciones distintas (ej. CPU "13620H" juntando
+// notebooks Gigabyte de 1 TB, 1,5 TB y 2 TB, o "SSD512GB" juntando Lenovo LOQ
+// con ThinkBook).
+const NON_IDENTIFYING_TOKEN_PATTERNS: RegExp[] = [
+  // Unidades físicas, memorias, pantallas y frecuencias
+  /^\d+(gb|tb|mb|kb|g|mhz|ghz|hz|mah|wh|w|watts|v|a|btu|lt|lts|l|ml|cc|kg|gr|cm|mm|m|px|mp|fps|rpm|p|k|nits|db)$/i,
+  /^(ssd|hdd|nvme|ram|rom|ddr\d?[a-z]*|lpddr\d?[a-z]*|emmc|ufs|sdxc|microsd|m2)\d*[a-z0-9]*$/i,
+  /\d+(gb|tb|ssd|hdd|ram|ghz|mhz|hz|mah|w10|w11|win10|win11)$/i,
+  /^\d+(ssd|hdd|ram|gb|tb|g|w11|w10)[a-z0-9]*$/i,
+  // Procesadores Intel (Core i3/i5/i7/i9, Core Ultra, Celeron/Pentium N-series)
+  /^(i[3579]|ci[3579])?\d{4,5}(h|hx|hs|hk|hq|u|p|g\d|k|kf|ks|f|t|te|e|y|mq|qm|xe)$/i,
+  /^(ultra\d+[a-z]*|core\d+[a-z]*|n\d{3,4}[a-z]?|celeron\d*[a-z]*|pentium\d*[a-z]*|\d{3}(h|hx|hs|u|v|t))$/i,
+  // Procesadores AMD (Ryzen, Athlon, A-series) y SoCs móviles
+  /^(r[3579]|ryzen\d|athlon|a\d)?\d{4}(u|h|hs|hx|x|xt|x3d|g|ge|gt|f|e|pro|s|c)$/i,
+  /^(ryzen\d+[a-z0-9]*|athlon\d*[a-z0-9]*|a[469]\d{4})$/i,
+  /^(snapdragon|dimensity|helio|exynos|kirin|tensor|bionic)\d+[a-z0-9]*$/i,
+  // Chipsets de placas de video (NVIDIA/AMD/Intel) — compartidos por múltiples modelos
+  /^(rtx|gtx|gt|mx|rx|arc|radeon|geforce|quadro|vega)\d{3,4}[a-z0-9]*$/i,
+  // Códigos de chasis / familia Lenovo (comparten múltiples RAM/SSD/CPU)
+  /^(13|14|15|16|17)(amn|arp|abr|ian|iax|irh|iml|alc|itl|ada|igl|ijl|iwc|ahp|ill|ast|iil|ikb|isk|api|iapi|igm|gen)\d{1,2}[a-z]?$/i,
+  // Prefijos de línea/serie con número corto
+  /^(ips|idp|ip|loq|ideapad|thinkpad|thinkbook|legion|yoga|aorus|aero|nitro|predator|victus|pavilion|envy|inspiron|vostro|latitude|xps|tuf|rog|vivobook|zenbook|aspire|swift|katana|cyborg|thin|stealth|modern|prestige|galaxy|redmi|poco|moto|edge|iphone|ipad|macbook)\d{1,3}[a-z]?$/i,
+  // Sistema operativo, conectividad y etiquetas de panel/marketing
+  /^(win|w)(10|11)[a-z]*$/i,
+  /^(wifi\d+[a-z]*|bt\d+[a-z]*|usb\d+[a-z]*|hdmi\d+[a-z]*|pcie\d+[a-z]*|gen\d+|fhd\d*|uhd\d*|qhd\d*|wuxga\d*|wquxga\d*|4k\d*|oled\d*|ips\d*|hdr\d*|2in1|5g\d*|4g\d*)$/i,
+];
+
+export function isNonIdentifyingSpecToken(token: string): boolean {
+  return NON_IDENTIFYING_TOKEN_PATTERNS.some((pattern) => pattern.test(token));
+}
+
+// Token de modelo/SKU "fuerte": mezcla letras y dígitos y no es un componente,
+// unidad, procesador, GPU ni familia de chasis. Devuelve el más largo (el más
+// específico) o null si no hay ninguno confiable.
 function getStrongModelToken(text: string): string | null {
   let best: string | null = null;
 
   for (const token of normalizeProductName(text).split(" ")) {
     if (token.length < MIN_CANONICAL_TOKEN_LENGTH) continue;
     if (!/[a-z]/.test(token) || !/[0-9]/.test(token)) continue;
+    if (isNonIdentifyingSpecToken(token)) continue;
     if (!best || token.length > best.length) best = token;
   }
 
   return best;
+}
+
+export type VariantSpecs = {
+  storageGb: number | null;
+  ramGb: number | null;
+  gpu: string | null;
+  cpu: string | null;
+};
+
+const PLAUSIBLE_RAM_GB = new Set([2, 3, 4, 6, 8, 12, 16, 20, 24, 32, 36, 40, 48, 64, 96, 128]);
+const PLAUSIBLE_STORAGE_GB = new Set([32, 64, 128, 250, 256, 500, 512, 1000, 1024, 1500, 2000, 2048, 4000, 4096]);
+const GPU_CARD_RE = /\b(placa de video|tarjeta grafica|gpu|vga)\b/i;
+
+function normalizeStorageSizeGb(gb: number): number {
+  if (gb === 1024) return 1000;
+  if (gb === 2048) return 2000;
+  if (gb === 4096) return 4000;
+  return gb;
+}
+
+export function extractVariantSpecs(text: string): VariantSpecs {
+  const lowered = removeAccents(text).toLowerCase();
+  const isDedicatedGpuCard = GPU_CARD_RE.test(lowered);
+
+  let gpu: string | null = null;
+  const gpuMatch = lowered.match(/\b(rtx|gtx|rx)\s*-?\s*(\d{3,4}(?:\s*(?:ti|super|xt|xtx))?)\b/i);
+  if (gpuMatch) {
+    gpu = `${gpuMatch[1]}${gpuMatch[2].replace(/\s+/g, "")}`.toLowerCase();
+  }
+
+  let cpu: string | null = null;
+  const intelLongMatch = lowered.match(
+    /\b(?:i[3579]|ci[3579]|core\s*i[3579])?\s*-?\s*(\d{4,5}(?:hx|hs|hk|hq|h|u|p|g\d|kf|ks|k|f|t))\b/i,
+  );
+  const intelSeriesMatch = lowered.match(
+    /\b(?:ultra|core|i[3579]|ci[3579])\s*[3579]?\s*-?\s*(\d{3}(?:hx|hs|h|u|v))\b/i,
+  );
+  const amdRyzenMatch = lowered.match(
+    /\b(?:r[3579]|ryzen\s*[3579])\s*-?\s*(\d{3,4}(?:hx|hs|h|u|x3d|xt|x|g)?)\b/i,
+  );
+  const intelNMatch = lowered.match(/\b(n\d{3,4})\b/i);
+  if (intelLongMatch) {
+    cpu = intelLongMatch[1].toLowerCase();
+  } else if (amdRyzenMatch) {
+    cpu = amdRyzenMatch[1].toLowerCase();
+  } else if (intelSeriesMatch) {
+    cpu = intelSeriesMatch[1].toLowerCase();
+  } else if (intelNMatch) {
+    cpu = intelNMatch[1].toLowerCase();
+  }
+
+  let storageGb: number | null = null;
+  let ramGb: number | null = null;
+
+  // Quitar VRAM asociada a la GPU ("rtx5070-8gb", "rtx 5070 8gb") para no
+  // confundir memoria de video con RAM del sistema.
+  const withoutGpuVram = lowered.replace(
+    /\b(?:rtx|gtx|rx)\s*-?\s*\d{3,4}(?:\s*(?:ti|super|xt|xtx))?\s*[-/]?\s*\d{1,2}\s*gb\b/gi,
+    " ",
+  );
+
+  // 1) Capacidad en TB (soporta decimales "1.5TB", "1,5 TB", "2TB").
+  for (const match of withoutGpuVram.matchAll(/\b(\d+(?:[.,]\d+)?)\s*tb\b/gi)) {
+    const tb = Number(match[1].replace(",", "."));
+    if (Number.isFinite(tb) && tb >= 0.5 && tb <= 16) {
+      const gb = Math.round(tb * 1000);
+      if (storageGb === null || gb > storageGb) storageGb = gb;
+    }
+  }
+
+  // 2) Pares con barra: "16/1TB", "8/512GB", "12/256 GB", "256/8GB".
+  for (const match of withoutGpuVram.matchAll(/\b(\d{1,2})\s*\/\s*(\d+(?:[.,]\d+)?)\s*tb\b/gi)) {
+    const ram = Number(match[1]);
+    const tb = Number(match[2].replace(",", "."));
+    if (PLAUSIBLE_RAM_GB.has(ram) && ramGb === null) ramGb = ram;
+    if (Number.isFinite(tb) && tb >= 0.5 && tb <= 16) {
+      const gb = Math.round(tb * 1000);
+      if (storageGb === null || gb > storageGb) storageGb = gb;
+    }
+  }
+  for (const match of withoutGpuVram.matchAll(/\b(\d{1,4})\s*\/\s*(\d{1,4})\s*(?:gb|g)\b/gi)) {
+    const first = Number(match[1]);
+    const second = Number(match[2]);
+    if (first <= 64 && second >= 64) {
+      if (PLAUSIBLE_RAM_GB.has(first) && ramGb === null) ramGb = first;
+      if (PLAUSIBLE_STORAGE_GB.has(second) && storageGb === null) {
+        storageGb = normalizeStorageSizeGb(second);
+      }
+    } else if (first >= 64 && second <= 32) {
+      if (PLAUSIBLE_STORAGE_GB.has(first) && storageGb === null) {
+        storageGb = normalizeStorageSizeGb(first);
+      }
+      if (PLAUSIBLE_RAM_GB.has(second) && ramGb === null) ramGb = second;
+    }
+  }
+
+  // 3) Almacenamiento explícito con SSD/HDD/NVMe ("SSD512GB", "256GB SSD", "512 SSD").
+  for (const match of withoutGpuVram.matchAll(
+    /(?:ssd|hdd|nvme|emmc|disco)\s*-?\s*(\d{2,4})\s*(?:gb|g)?\b|\b(\d{2,4})\s*(?:gb|g)?\s*(?:ssd|hdd|nvme)\b/gi,
+  )) {
+    const raw = Number(match[1] ?? match[2]);
+    if (PLAUSIBLE_STORAGE_GB.has(raw)) {
+      const normalized = normalizeStorageSizeGb(raw);
+      if (storageGb === null || normalized > storageGb) storageGb = normalized;
+    }
+  }
+
+  // 4) RAM explícita ("RAM 16GB", "16GB RAM", "16GB de RAM").
+  if (!isDedicatedGpuCard) {
+    for (const match of withoutGpuVram.matchAll(
+      /\bram\s*-?\s*(\d{1,3})\s*(?:gb|g)?\b|\b(\d{1,3})\s*(?:gb|g)\s*(?:de\s*)?ram\b/gi,
+    )) {
+      const raw = Number(match[1] ?? match[2]);
+      if (PLAUSIBLE_RAM_GB.has(raw) && ramGb === null) {
+        ramGb = raw;
+      }
+    }
+  }
+
+  // 5) Tokens sueltos "<N>GB" / "<N>G" restantes.
+  const gbMatches = Array.from(
+    withoutGpuVram.matchAll(/\b(\d{1,4})\s*(?:gb|g)\b/gi),
+    (match) => Number(match[1]),
+  ).filter((value) => Number.isFinite(value));
+
+  if (storageGb === null) {
+    const storageCandidates = gbMatches.filter((value) => value >= 128 && PLAUSIBLE_STORAGE_GB.has(value));
+    if (storageCandidates.length > 0) {
+      storageGb = normalizeStorageSizeGb(Math.max(...storageCandidates));
+    }
+  }
+
+  if (ramGb === null && !isDedicatedGpuCard) {
+    const isComputingDevice = /\b(notebook|laptop|macbook|pc|all in one|mini pc|ultrabook|chromebook|celular|smartphone|tablet|ipad)\b/i.test(lowered);
+    const ramCandidates = gbMatches.filter((value) => {
+      if (!PLAUSIBLE_RAM_GB.has(value)) return false;
+      if (storageGb !== null && normalizeStorageSizeGb(value) === storageGb && gbMatches.filter((v) => v === value).length === 1) {
+        return false;
+      }
+      return storageGb !== null ? value <= 64 : isComputingDevice && value <= 64;
+    });
+    if (ramCandidates.length > 0) {
+      ramGb = ramCandidates[0];
+    }
+  }
+
+  return { storageGb, ramGb, gpu, cpu };
+}
+
+export function areVariantSpecsCompatible(a: VariantSpecs, b: VariantSpecs): boolean {
+  if (a.storageGb !== null && b.storageGb !== null && a.storageGb !== b.storageGb) {
+    return false;
+  }
+  if (a.ramGb !== null && b.ramGb !== null && a.ramGb !== b.ramGb) {
+    return false;
+  }
+  if (a.gpu !== null && b.gpu !== null && a.gpu !== b.gpu) {
+    return false;
+  }
+  if (a.cpu !== null && b.cpu !== null && a.cpu !== b.cpu) {
+    return false;
+  }
+  return true;
+}
+
+export function mergeVariantSpecs(a: VariantSpecs, b: VariantSpecs): VariantSpecs {
+  return {
+    storageGb: a.storageGb ?? b.storageGb,
+    ramGb: a.ramGb ?? b.ramGb,
+    gpu: a.gpu ?? b.gpu,
+    cpu: a.cpu ?? b.cpu,
+  };
+}
+
+export function formatVariantSuffix(specs: VariantSpecs): string {
+  const parts: string[] = [];
+  if (specs.cpu) parts.push(specs.cpu);
+  if (specs.ramGb !== null) parts.push(`${specs.ramGb}gb`);
+  if (specs.storageGb !== null) {
+    if (specs.storageGb >= 1000 && specs.storageGb % 500 === 0) {
+      const tb = specs.storageGb / 1000;
+      parts.push(`${String(tb).replace(".", "-")}tb`);
+    } else {
+      parts.push(`${specs.storageGb}gb`);
+    }
+  }
+  if (specs.gpu) parts.push(specs.gpu);
+  return parts.join("-");
 }
 
 // --- Celulares: clave por marca + modelo + almacenamiento (tolera color) ---
@@ -160,7 +382,14 @@ export function getPhoneCanonicalKey(input: { name: string; brand?: string | nul
 export function normalizeEan(ean: string | null | undefined): string | null {
   if (!ean) return null;
 
-  let digits = ean.replace(/\D/g, "");
+  const trimmed = ean.trim();
+  if (!trimmed || /[a-z]/i.test(trimmed)) return null;
+  // Algunos retailers agregan sufijos de configuración al EAN base
+  // (ej. "810162142902-32-2000" o "81016214-16-512" para RAM-SSD). Eso NO es un
+  // EAN estándar y nunca debe agrupar variantes distintas.
+  if (/^\d+-\d{1,3}-\d{3,4}$/.test(trimmed)) return null;
+
+  let digits = trimmed.replace(/\D/g, "");
   if (digits.length < 8 || digits.length > 14) return null;
   if (/^0+$/.test(digits)) return null;
 
@@ -197,4 +426,142 @@ export function getCanonicalProductKey(input: {
   const brandSlug = input.brand ? slugify(input.brand) : "";
 
   return brandSlug ? `${brandSlug}-${token}` : token;
+}
+
+export type ProductIdentityInput = {
+  name: string;
+  title?: string | null;
+  brand?: string | null;
+  ean?: string | null;
+  slug?: string | null;
+  storeSlug?: string | null;
+};
+
+export type ResolvedProductIdentity = {
+  canonicalKey: string | null;
+  slug: string;
+  specs: VariantSpecs;
+};
+
+// Identidad única y consistente para búsqueda, ficha, ofertas y persistencia.
+export function resolveProductIdentity(
+  input: ProductIdentityInput,
+): ResolvedProductIdentity {
+  const canonicalKey = getCanonicalProductKey({
+    name: input.name,
+    brand: input.brand,
+    ean: input.ean,
+  });
+  const specs = extractVariantSpecs(
+    input.title && input.title !== input.name
+      ? `${input.name} ${input.title}`
+      : input.name,
+  );
+  const slug = canonicalKey ?? input.slug ?? slugify(input.name);
+
+  return { canonicalKey, slug, specs };
+}
+
+export type ConsistentVariantGroup<T> = {
+  slug: string;
+  canonicalKey: string | null;
+  specs: VariantSpecs;
+  items: T[];
+};
+
+// Agrupa ofertas respetando variantes:
+// - Solo agrupa entre tiendas cuando existe un identificador canónico confiable
+//   (EAN válido, celular modelo+capacidad o SKU real de fabricante).
+// - Nunca mezcla variantes con distinto almacenamiento, RAM, GPU o CPU, incluso
+//   si una tienda reutilizó un mismo EAN o código de modelo.
+// - Sin identificador canónico confiable, mantiene separadas las tiendas (no
+//   fusiona cross-store por similitud o coincidencia genérica de nombre).
+export function groupByConsistentVariant<T>(
+  items: T[],
+  getInput: (item: T) => ProductIdentityInput,
+): ConsistentVariantGroup<T>[] {
+  type Bucket = {
+    baseSlug: string;
+    canonicalKey: string | null;
+    storeSlug: string | null;
+    specs: VariantSpecs;
+    items: T[];
+  };
+
+  const bucketsByKey = new Map<string, Bucket[]>();
+
+  for (const item of items) {
+    const input = getInput(item);
+    const identity = resolveProductIdentity(input);
+    const storeSlug = input.storeSlug ?? null;
+    const bucketKey = identity.canonicalKey
+      ? `canon:${identity.canonicalKey}`
+      : `store:${storeSlug ?? "unknown"}:${identity.slug}`;
+
+    const candidates = bucketsByKey.get(bucketKey) ?? [];
+    const compatible = candidates.find((bucket) =>
+      areVariantSpecsCompatible(bucket.specs, identity.specs),
+    );
+
+    if (compatible) {
+      compatible.items.push(item);
+      compatible.specs = mergeVariantSpecs(compatible.specs, identity.specs);
+    } else {
+      candidates.push({
+        baseSlug: identity.slug,
+        canonicalKey: identity.canonicalKey,
+        storeSlug,
+        specs: identity.specs,
+        items: [item],
+      });
+      bucketsByKey.set(bucketKey, candidates);
+    }
+  }
+
+  // Contar si dos tiendas distintas colisionan en el mismo baseSlug sin clave canónica.
+  const baseSlugStoreCounts = new Map<string, Set<string>>();
+  for (const buckets of bucketsByKey.values()) {
+    for (const bucket of buckets) {
+      if (bucket.canonicalKey) continue;
+      const stores = baseSlugStoreCounts.get(bucket.baseSlug) ?? new Set<string>();
+      stores.add(bucket.storeSlug ?? "unknown");
+      baseSlugStoreCounts.set(bucket.baseSlug, stores);
+    }
+  }
+
+  const groups: ConsistentVariantGroup<T>[] = [];
+  for (const buckets of bucketsByKey.values()) {
+    const splitByVariant = buckets.length > 1;
+    const usedSlugs = new Set<string>();
+
+    for (let index = 0; index < buckets.length; index += 1) {
+      const bucket = buckets[index];
+      let slug = bucket.baseSlug;
+
+      if (splitByVariant) {
+        const suffix = formatVariantSuffix(bucket.specs);
+        slug = suffix ? `${bucket.baseSlug}-${suffix}` : slugify(getInput(bucket.items[0]).name);
+      } else if (
+        !bucket.canonicalKey &&
+        bucket.storeSlug &&
+        (baseSlugStoreCounts.get(bucket.baseSlug)?.size ?? 0) > 1
+      ) {
+        slug = `${bucket.baseSlug}-${bucket.storeSlug}`;
+      }
+
+      if (usedSlugs.has(slug)) {
+        slug = `${slug}-v${index + 1}`;
+      }
+      usedSlugs.add(slug);
+
+      groups.push({
+        slug,
+        canonicalKey: splitByVariant ? null : bucket.canonicalKey,
+        specs: bucket.specs,
+        items: bucket.items,
+      });
+    }
+  }
+
+  return groups;
 }

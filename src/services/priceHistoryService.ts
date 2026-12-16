@@ -19,8 +19,39 @@ export type PriceHistoryStats = {
   variationPercent: number | null;
   pointsCount: number;
   isSufficient: boolean;
-  lastUpdatedAt: string;
+  firstRecordedAt: string | null;
+  lastUpdatedAt: string | null;
 };
+
+// Consolida capturas reales de una o más ofertas del MISMO producto tomando el
+// precio mínimo real registrado por día calendario, sin inventar fechas ni precios.
+export function aggregateDailyMinPriceHistory(
+  points: PriceHistoryPoint[],
+): PriceHistoryPoint[] {
+  if (points.length === 0) return [];
+
+  const byDay = new Map<string, PriceHistoryPoint>();
+  for (const point of points) {
+    if (!Number.isFinite(point.price) || point.price <= 0) continue;
+    const dayKey = point.date || point.recordedAt.slice(0, 10);
+    const existing = byDay.get(dayKey);
+    if (
+      !existing ||
+      point.price < existing.price ||
+      (point.price === existing.price &&
+        point.recordedAt.localeCompare(existing.recordedAt) > 0)
+    ) {
+      byDay.set(dayKey, {
+        ...point,
+        date: dayKey,
+      });
+    }
+  }
+
+  return Array.from(byDay.values()).sort((left, right) =>
+    left.recordedAt.localeCompare(right.recordedAt),
+  );
+}
 
 export function getAveragePrice(history: PriceHistoryPoint[], days: number): number | null {
   if (history.length === 0) return null;
@@ -89,7 +120,8 @@ export function calculatePriceHistoryStats(
       variationPercent: null,
       pointsCount: 0,
       isSufficient: false,
-      lastUpdatedAt: new Date().toISOString(),
+      firstRecordedAt: null,
+      lastUpdatedAt: null,
     };
   }
 
@@ -113,6 +145,7 @@ export function calculatePriceHistoryStats(
     variationPercent,
     pointsCount: sortedHistory.length,
     isSufficient: sortedHistory.length >= 14,
+    firstRecordedAt: sortedHistory[0].recordedAt,
     lastUpdatedAt: sortedHistory[sortedHistory.length - 1].recordedAt,
   };
 }
