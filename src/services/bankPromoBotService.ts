@@ -4,7 +4,10 @@ import { endOfDay, startOfDay } from "@/services/bankPromoService";
 import type { BankPromo } from "@/generated/prisma/client";
 import { fetchBankPromoText, isAllowedBankUrl } from "@/services/bankPromoFetcher";
 import { parseBankPromoText } from "@/services/bankPromoParser";
-import { commercialEvents, type CommercialEvent } from "@/data/commercialEvents";
+import {
+  matchCommercialEvents,
+  type CommercialEvent,
+} from "@/data/commercialEvents";
 
 export type ImportBankPromosResult =
   | {
@@ -41,7 +44,7 @@ export type BankPromoBotOverview =
 const missingDatabaseReason =
   "Falta configurar DATABASE_URL o DIRECT_URL con la conexion Postgres de Supabase.";
 
-type DetectedPromoEvent = Pick<CommercialEvent, "end" | "name" | "slug" | "start">;
+type DetectedPromoEvent = Pick<CommercialEvent, "dateStatus" | "end" | "family" | "name" | "slug" | "start">;
 
 type BankPromoBotSourceView = {
   active: boolean;
@@ -248,49 +251,22 @@ function hasUsableBenefit(draft: ReturnType<typeof parseBankPromoText>) {
   return typeof draft.discountPct === "number" && draft.discountPct > 0;
 }
 
-function normalizeText(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase();
-}
-
-const eventAliases: Record<string, string[]> = {
-  "black-friday": ["black friday"],
-  cybermonday: ["cyber monday", "cybermonday", "cyber week"],
-  "dia-del-nino": ["dia del nino", "dia de la ninez", "dia de las infancias"],
-  "dia-del-padre": ["dia del padre"],
-  "electro-fest": ["electro fest", "electrofest"],
-  "hot-sale": ["hot sale", "hotsale"],
-  navidad: ["navidad", "fiestas"],
-  "travel-sale": ["travel sale", "travelsale"],
-};
-
-function eventFamily(slug: string) {
-  return slug.replace(/-\d{4}$/, "");
-}
-
 function eventDate(value: string, endOfDay = false) {
   return new Date(`${value}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}`);
 }
 
-export function detectBankPromoEvents(text: string): DetectedPromoEvent[] {
-  const normalizedText = normalizeText(text);
-  const detected = new Map<string, DetectedPromoEvent>();
-
-  for (const event of commercialEvents) {
-    const family = eventFamily(event.slug);
-    const aliases = [
-      normalizeText(event.name),
-      ...(eventAliases[family] ?? []),
-    ];
-
-    if (aliases.some((alias) => normalizedText.includes(alias))) {
-      detected.set(event.slug, event);
-    }
-  }
-
-  return Array.from(detected.values());
+export function detectBankPromoEvents(
+  text: string,
+  now: Date = new Date(),
+): DetectedPromoEvent[] {
+  return matchCommercialEvents(text, now).map(({ slug, family, name, start, end, dateStatus }) => ({
+    slug,
+    family,
+    name,
+    start,
+    end,
+    dateStatus,
+  }));
 }
 
 function isVerifiedCurrentPromo({
@@ -322,20 +298,22 @@ export function buildBankPromoImportCandidate({
   sourceText: string;
   sourceUrl: string;
 }): BankPromoImportCandidate {
-  const detectedEvents = detectBankPromoEvents(sourceText);
+  const detectedEvents = detectBankPromoEvents(sourceText, now);
   const draft = parseBankPromoText(sourceText, now);
 
   if (!hasUsableBenefit(draft)) {
     return { status: "skipped", reason: "missing_required_fields" };
   }
 
-  const eventWithDates = detectedEvents[0] ?? null;
+  // Solo heredar fechas de un evento si su fecha está confirmada oficialmente.
+  // Nunca autopublicar una promoción usando una ventana estimada.
+  const confirmedEvent = detectedEvents.find((event) => event.dateStatus === "confirmed") ?? null;
   const validFrom =
     draft.validFrom ??
-    (eventWithDates ? eventDate(eventWithDates.start) : startOfDay(now));
+    (confirmedEvent ? eventDate(confirmedEvent.start) : startOfDay(now));
   const validUntil =
     draft.validUntil ??
-    (eventWithDates ? eventDate(eventWithDates.end, true) : null);
+    (confirmedEvent ? eventDate(confirmedEvent.end, true) : null);
   const verified = isVerifiedCurrentPromo({ now, validFrom, validUntil });
   const noteParts = [
     verified ? "Bot promos bancarias: fuente verificada y vigente hoy." : "Bot promos bancarias: revision requerida; no esta vigente hoy (sin fecha de fin confirmada, aun no empezo o ya vencio).",

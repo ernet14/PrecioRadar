@@ -8,6 +8,7 @@ import {
   evaluateBankPromoNotifications,
 } from "@/services/bankPromoService";
 import { importBankPromosFromConfiguredSources } from "@/services/bankPromoBotService";
+import { syncOfficialCommercialEvents } from "@/services/commercialEventSyncService";
 
 export const dynamic = "force-dynamic";
 
@@ -31,11 +32,18 @@ async function handleEvaluateBankPromos(request: Request) {
   }
 
   const deactivated = await deactivateExpiredBankPromos();
+  const eventsSync = await syncOfficialCommercialEvents().catch(() => ({
+    status: "skipped" as const,
+    reason: "error",
+    checked: 0,
+    updated: [] as string[],
+    failed: [] as string[],
+  }));
   const result = await evaluateBankPromoNotifications();
 
   if (result.status === "evaluated") {
     return Response.json(
-      { ...result, deactivated, importResult },
+      { ...result, deactivated, eventsSync, importResult },
       { headers: noStoreHeaders },
     );
   }
