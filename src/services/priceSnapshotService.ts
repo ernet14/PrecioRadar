@@ -53,10 +53,31 @@ function isOutlier(newPrice: number, lastPrice: number) {
 
 function getStoreBaseUrl(productUrl: string): string {
   try {
-    return new URL(productUrl).origin;
+    const u = new URL(productUrl);
+    return u.origin;
   } catch {
     return productUrl;
   }
+}
+
+function pickOfferBreakdownFields(offer: ProviderProduct) {
+  return {
+    ...(offer.listPrice !== undefined ? { listPrice: offer.listPrice } : {}),
+    ...(offer.cashPrice !== undefined ? { cashPrice: offer.cashPrice } : {}),
+    ...(offer.transferPrice !== undefined ? { transferPrice: offer.transferPrice } : {}),
+    ...(offer.installmentsCount !== undefined ? { installmentsCount: offer.installmentsCount } : {}),
+    ...(offer.installmentAmount !== undefined ? { installmentAmount: offer.installmentAmount } : {}),
+    ...(offer.installmentsInterestFree !== undefined
+      ? { installmentsInterestFree: offer.installmentsInterestFree }
+      : {}),
+    ...(offer.totalFinancedPrice !== undefined ? { totalFinancedPrice: offer.totalFinancedPrice } : {}),
+    ...(offer.shippingCost !== undefined ? { shippingCost: offer.shippingCost } : {}),
+    ...(offer.freeShipping !== undefined ? { freeShipping: offer.freeShipping } : {}),
+    ...(offer.ean !== undefined ? { ean: offer.ean } : {}),
+    ...(offer.sku !== undefined ? { sku: offer.sku } : {}),
+    ...(offer.matchConfidence !== undefined ? { matchConfidence: offer.matchConfidence } : {}),
+    ...(offer.priceVerified !== undefined ? { priceVerified: offer.priceVerified } : {}),
+  };
 }
 
 // Límite defensivo de ofertas a persistir por búsqueda (evita inflar la DB).
@@ -169,13 +190,18 @@ async function ensureProductForVariant(
       normalizedName: offer.normalizedName,
       brand: offer.brand ?? null,
       model: offer.model ?? null,
+      ean: offer.ean ?? null,
+      mpn: offer.sku ?? null,
+      variantKey: formatVariantSuffix(offerSpecs) || null,
       categoryId,
       imageUrl: offer.imageUrl ?? null,
       isDemo: false,
+      nextDiscoveryAt: new Date(Date.now() + 6 * 60 * 60 * 1000),
     },
     update: {
       slug: candidateSlug,
       ...(offer.imageUrl ? { imageUrl: offer.imageUrl } : {}),
+      ...(offer.ean ? { ean: offer.ean } : {}),
     },
   });
 }
@@ -239,10 +265,13 @@ async function upsertOffer(
         data: {
           title: offer.title,
           price: offer.price,
+          ...pickOfferBreakdownFields(offer),
           productUrl: offer.productUrl,
           imageUrl: offer.imageUrl ?? existing.imageUrl,
           available: offer.available,
           lastCheckedAt: offer.lastCheckedAt,
+          consecutiveFailures: 0,
+          lastError: null,
         },
       });
       return { product: existing.product, productOffer: updatedOffer, skippedWrite: false };
@@ -276,10 +305,13 @@ async function upsertOffer(
         productId: product.id,
         title: offer.title,
         price: offer.price,
+        ...pickOfferBreakdownFields(offer),
         productUrl: offer.productUrl,
         imageUrl: offer.imageUrl ?? existing.imageUrl,
         available: offer.available,
         lastCheckedAt: offer.lastCheckedAt,
+        consecutiveFailures: 0,
+        lastError: null,
       },
     });
     return { product, productOffer: updatedOffer, skippedWrite: false };
@@ -292,6 +324,7 @@ async function upsertOffer(
       externalId: offer.externalId,
       title: offer.title,
       price: offer.price,
+      ...pickOfferBreakdownFields(offer),
       currency: offer.currency,
       productUrl: offer.productUrl,
       imageUrl: offer.imageUrl ?? null,
@@ -713,6 +746,15 @@ export async function snapshotCurrentPrices(): Promise<SnapshotResult> {
 
         if (!currentPrice) {
           errors += 1;
+          const nextFailures = (offer.consecutiveFailures ?? 0) + 1;
+          await prisma.productOffer.update({
+            where: { id: offer.id },
+            data: {
+              consecutiveFailures: nextFailures,
+              lastError: "Sin respuesta válida del proveedor.",
+              ...(nextFailures >= 5 ? { available: false, lastCheckedAt: new Date() } : {}),
+            },
+          });
           continue;
         }
 
@@ -749,8 +791,25 @@ export async function snapshotCurrentPrices(): Promise<SnapshotResult> {
           where: { id: offer.id },
           data: {
             price: currentPrice.price,
+            ...(currentPrice.listPrice !== undefined ? { listPrice: currentPrice.listPrice } : {}),
+            ...(currentPrice.cashPrice !== undefined ? { cashPrice: currentPrice.cashPrice } : {}),
+            ...(currentPrice.transferPrice !== undefined ? { transferPrice: currentPrice.transferPrice } : {}),
+            ...(currentPrice.installmentsCount !== undefined
+              ? { installmentsCount: currentPrice.installmentsCount }
+              : {}),
+            ...(currentPrice.installmentAmount !== undefined
+              ? { installmentAmount: currentPrice.installmentAmount }
+              : {}),
+            ...(currentPrice.installmentsInterestFree !== undefined
+              ? { installmentsInterestFree: currentPrice.installmentsInterestFree }
+              : {}),
+            ...(currentPrice.totalFinancedPrice !== undefined
+              ? { totalFinancedPrice: currentPrice.totalFinancedPrice }
+              : {}),
             available: currentPrice.available,
             lastCheckedAt: currentPrice.lastCheckedAt,
+            consecutiveFailures: 0,
+            lastError: null,
           },
         });
 

@@ -63,11 +63,13 @@ export async function recordSearchLog({
   query,
   categorySlug,
   userId,
+  resultsCount = 0,
 }: {
   detectedType: InputType;
   query: string;
   categorySlug?: string | null;
   userId?: string | null;
+  resultsCount?: number;
 }): Promise<RecordSearchLogResult> {
   const normalizedQuery = loggedTerms(query);
 
@@ -92,6 +94,8 @@ export async function recordSearchLog({
         categoryId,
         detectedType,
         query: normalizedQuery,
+        normalizedQuery: normalizedQuery.toLowerCase(),
+        resultsCount: Math.max(0, Math.floor(resultsCount)),
         userId: existingUserId,
       },
     });

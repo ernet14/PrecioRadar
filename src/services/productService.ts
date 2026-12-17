@@ -492,6 +492,19 @@ type DbOfferInput = {
   id: string;
   title: string;
   price: unknown;
+  listPrice?: unknown;
+  cashPrice?: unknown;
+  transferPrice?: unknown;
+  installmentsCount?: number | null;
+  installmentAmount?: unknown;
+  installmentsInterestFree?: boolean | null;
+  totalFinancedPrice?: unknown;
+  shippingCost?: unknown;
+  freeShipping?: boolean | null;
+  ean?: string | null;
+  sku?: string | null;
+  matchConfidence?: number | null;
+  priceVerified?: boolean | null;
   currency: string;
   productUrl: string;
   imageUrl: string | null;
@@ -500,12 +513,19 @@ type DbOfferInput = {
   lastCheckedAt: Date | null;
 };
 
+function optNum(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
 function dbToProviderProduct(args: {
   product: {
     name: string;
     normalizedName: string;
     brand: string | null;
     model: string | null;
+    ean?: string | null;
     slug: string;
     imageUrl: string | null;
   };
@@ -526,10 +546,23 @@ function dbToProviderProduct(args: {
     normalizedName: product.normalizedName,
     brand: product.brand,
     model: product.model,
+    ean: offer.ean ?? product.ean ?? null,
+    sku: offer.sku ?? null,
+    matchConfidence: offer.matchConfidence ?? 100,
+    priceVerified: offer.priceVerified ?? true,
     categorySlug,
     imageUrl: offer.imageUrl ?? product.imageUrl,
     productUrl: offer.productUrl,
     price: Number(offer.price),
+    listPrice: optNum(offer.listPrice),
+    cashPrice: optNum(offer.cashPrice),
+    transferPrice: optNum(offer.transferPrice),
+    installmentsCount: offer.installmentsCount ?? null,
+    installmentAmount: optNum(offer.installmentAmount),
+    installmentsInterestFree: offer.installmentsInterestFree ?? null,
+    totalFinancedPrice: optNum(offer.totalFinancedPrice),
+    shippingCost: optNum(offer.shippingCost),
+    freeShipping: offer.freeShipping ?? null,
     currency: offer.currency as CurrencyCode,
     condition: offer.condition,
     available: offer.available,

@@ -8,10 +8,13 @@ export type SearchResultStatus =
   | "unsupported_url"
   | "mercadolibre_pending";
 
+export type SearchScope = "catalog" | "core" | "all";
+
 export type SearchResultItem = {
   product: ProductWithOffers;
   bestOffer?: ProductOffer;
   matchType: MatchType;
+  matchConfidence?: number;
   score: number;
   detailAvailable?: boolean;
   detailUnavailableReason?: string;
@@ -30,7 +33,19 @@ export type SearchResult = {
   similarMatches: SearchResultItem[];
   total: number;
   comparisonQuery?: string;
+  appliedSynonym?: string | null;
+  didYouMean?: string | null;
   webLinks?: { url: string; host: string }[];
+  storesQueried?: string[];
+  storesResponded?: string[];
+  storesFailed?: string[];
+  hasMoreStores?: boolean;
+  scope?: SearchScope;
+  sourceBreakdown?: {
+    catalog: number;
+    live: number;
+    web: number;
+  };
   status: SearchResultStatus;
   message?: string;
   usedDemoFallback: boolean;

@@ -408,36 +408,174 @@ export function normalizeEan(ean: string | null | undefined): string | null {
 //   2) Código de barras (EAN/GTIN) — el identificador más confiable para el resto.
 //   3) Marca + SKU fuerte del fabricante (token alfanumérico largo).
 //   4) null (sin agrupar) — preferimos precisión sobre cobertura.
+const GPU_BRANDS = [
+  "msi", "asus", "gigabyte", "zotac", "palit", "sapphire", "xfx", "pny",
+  "powercolor", "inno3d", "asrock", "gainward", "galax", "evga",
+] as const;
+
+const GPU_LINES = [
+  "ventus", "shadow", "inspire", "suprim", "gaming", "tuf", "prime", "dual",
+  "strix", "proart", "eagle", "windforce", "aero", "aorus", "trinity", "solid",
+  "twin", "pulse", "nitro", "pure", "hellhound", "fighter", "verto", "xlr8",
+  "challenger", "phantom", "merc", "qick", "swft", "infinity", "jetstream",
+  "gamerock", "python", "ghost", "trio", "amp", "spider",
+] as const;
+
+function getGpuCanonicalKey(text: string, brandHint?: string | null): string | null {
+  if (/\b(notebook|laptop|pc|equipo|combo|cooler|soporte|repuesto|fan|waterblock|riser|fuente|gabinete|monitor)\b/.test(text)) {
+    return null;
+  }
+  const card = text.match(/\b(rtx|gtx|rx)\s?(\d{3,4})(?:\s?(ti))?(?:\s?(super))?(?:\s?(xtx|xt))?\b/);
+  const memory = text.match(/\b(\d{1,2})\s?gb\b/);
+  if (!card || !memory) return null;
+
+  const words = new Set(text.split(" "));
+  const brandNorm = brandHint ? normalizeProductName(brandHint) : "";
+  const brand = GPU_BRANDS.find((b) => words.has(b) || brandNorm === b);
+  if (!brand) return null;
+
+  // Preserve exact legacy MSI Ventus/Shadow/Inspire key format (msi-rtx5070-ventus-2x-12gb-oc).
+  if (brand === "msi") {
+    const msiModel = text.match(/\b(ventus|shadow|inspire)\s?([23]x)\b/);
+    if (msiModel) {
+      const edition = ["oc", "plus", "white", "black", "compact", "sff", "v2", "v3"].filter((t) => words.has(t));
+      return ["msi", `${card[1]}${card[2]}`, card[3], card[4], card[5], msiModel[1], msiModel[2], `${memory[1]}gb`, ...edition]
+        .filter(Boolean)
+        .join("-");
+    }
+  }
+
+  const line = GPU_LINES.find((l) => words.has(l));
+  if (!line) return null;
+
+  const fans =
+    text.match(/\b([23]x)\b/)?.[1] ??
+    (words.has("triple") || words.has("trio") ? "3x" : words.has("dual") || words.has("twin") ? "2x" : null);
+  const edition = ["oc", "plus", "white", "black", "compact", "sff", "evo", "v2", "v3", "amp", "ice", "aero"]
+    .filter((t) => t !== line && words.has(t));
+
+  return [
+    "gpu",
+    brand,
+    `${card[1]}${card[2]}`,
+    card[3],
+    card[4],
+    card[5],
+    line,
+    fans,
+    `${memory[1]}gb`,
+    ...edition,
+  ]
+    .filter(Boolean)
+    .join("-");
+}
+
+function getCpuCanonicalKey(text: string): string | null {
+  if (/\b(notebook|laptop|pc|equipo|combo|mother|motherboard|kit|cooler|water|aio|all in one|mini pc|nuc)\b/.test(text)) {
+    return null;
+  }
+  const ryzen = text.match(/\bryzen\s*([3579])\s*(\d{4})(x3d|xt|gt|x|g|f)?\b/);
+  if (ryzen) {
+    const suffix = ryzen[3] ?? "";
+    const oem = /\b(oem|tray|sin cooler)\b/.test(text) ? "oem" : null;
+    return ["cpu", "amd", `ryzen-${ryzen[1]}`, `${ryzen[2]}${suffix}`, oem].filter(Boolean).join("-");
+  }
+  const intel = text.match(/\b(?:core\s*)?(i[3579])\s*-?\s*(\d{4,5})(ks|kf|k|f|t)?\b/);
+  if (intel && /\b(intel|procesador|micro|microprocesador|cpu|core)\b/.test(text)) {
+    const suffix = intel[3] ?? "";
+    const oem = /\b(oem|tray|sin cooler)\b/.test(text) ? "oem" : null;
+    return ["cpu", "intel", intel[1], `${intel[2]}${suffix}`, oem].filter(Boolean).join("-");
+  }
+  return null;
+}
+
+function getSsdCanonicalKey(text: string): string | null {
+  if (/\b(notebook|laptop|pc|equipo|combo|cofre|carry|adaptador|case|gabinete|mother|kit|consola|ps5)\b/.test(text)) {
+    return null;
+  }
+  if (!/\b(ssd|nvme|m2|disco solido|estado solido)\b/.test(text)) return null;
+  const cap = text.match(/\b(120|128|240|250|256|480|500|512|960|1000|1|2|4|8)\s*(gb|tb)\b/);
+  if (!cap) return null;
+  const capacity = `${cap[1]}${cap[2]}`;
+  const knownLines: Array<[RegExp, string]> = [
+    [/\bkingston\b.*\bnv3\b|\bnv3\b.*\bkingston\b/, "kingston-nv3"],
+    [/\bkingston\b.*\bnv2\b|\bnv2\b.*\bkingston\b/, "kingston-nv2"],
+    [/\bkingston\b.*\ba400\b|\ba400\b.*\bkingston\b/, "kingston-a400"],
+    [/\bkingston\b.*\bkc3000\b/, "kingston-kc3000"],
+    [/\bkingston\b.*\bfury\s+renegade\b/, "kingston-fury-renegade"],
+    [/\b(?:wd|western digital)\b.*\bgreen\b.*\bsn350\b/, "wd-green-sn350"],
+    [/\b(?:wd|western digital)\b.*\bgreen\b/, "wd-green"],
+    [/\b(?:wd|western digital)\b.*\bblue\b.*\bsn580\b/, "wd-blue-sn580"],
+    [/\b(?:wd|western digital)\b.*\bblack\b.*\bsn770\b/, "wd-black-sn770"],
+    [/\b(?:wd|western digital)\b.*\bblack\b.*\bsn850x\b/, "wd-black-sn850x"],
+    [/\bsamsung\b.*\b990\s*pro\b/, "samsung-990-pro"],
+    [/\bsamsung\b.*\b980\s*pro\b/, "samsung-980-pro"],
+    [/\bsamsung\b.*\b870\s*evo\b/, "samsung-870-evo"],
+    [/\bcrucial\b.*\bp3\s*plus\b/, "crucial-p3-plus"],
+    [/\bcrucial\b.*\bp3\b/, "crucial-p3"],
+    [/\bcrucial\b.*\bbx500\b/, "crucial-bx500"],
+    [/\bhiksemi\b.*\bwave\b/, "hiksemi-wave"],
+    [/\badata\b.*\blegend\s*(\d{3})\b/, "adata-legend"],
+    [/\bpatriot\b.*\bp300\b/, "patriot-p300"],
+  ];
+  for (const [re, id] of knownLines) {
+    const m = text.match(re);
+    if (m) {
+      const extra = m[1] ? `-${m[1]}` : "";
+      return `ssd-${id}${extra}-${capacity}`;
+    }
+  }
+  return null;
+}
+
+export type CanonicalKeyWithConfidence = {
+  key: string | null;
+  confidence: number;
+  reason: "ean" | "phone" | "gpu" | "cpu" | "ssd" | "sku" | "none";
+};
+
+export function resolveCanonicalKeyWithConfidence(input: {
+  name: string;
+  brand?: string | null;
+  ean?: string | null;
+}): CanonicalKeyWithConfidence {
+  const text = normalizeProductName(input.name);
+
+  const gpu = getGpuCanonicalKey(text, input.brand);
+  if (gpu) return { key: gpu, confidence: 95, reason: "gpu" };
+
+  const phone = getPhoneCanonicalKey(input);
+  if (phone) return { key: phone, confidence: 95, reason: "phone" };
+
+  const ean = normalizeEan(input.ean);
+  if (ean) return { key: `ean-${ean}`, confidence: 100, reason: "ean" };
+
+  const cpu = getCpuCanonicalKey(text);
+  if (cpu) return { key: cpu, confidence: 94, reason: "cpu" };
+
+  const ssd = getSsdCanonicalKey(text);
+  if (ssd) return { key: ssd, confidence: 92, reason: "ssd" };
+
+  if (/\b(?:rtx|gtx|rx)\s?\d{3,4}|\b(?:notebook|laptop)\b.*\d+\s?(?:gb|tb)\b/.test(text)) {
+    return { key: null, confidence: 70, reason: "none" };
+  }
+  const token = getStrongModelToken(input.name);
+  if (!token) return { key: null, confidence: 70, reason: "none" };
+
+  const brandSlug = input.brand ? slugify(input.brand) : "";
+  return {
+    key: brandSlug ? `${brandSlug}-${token}` : token,
+    confidence: brandSlug ? 86 : 78,
+    reason: "sku",
+  };
+}
+
 export function getCanonicalProductKey(input: {
   name: string;
   brand?: string | null;
   ean?: string | null;
 }): string | null {
-  // No alcanza con "RTX5070". Sólo unir fichas con fabricante, línea,
-  // configuración de ventiladores, memoria y edición identificados.
-  const text = normalizeProductName(input.name);
-  const card = text.match(/\brtx\s?(\d{4})(?:\s?(ti))?(?:\s?(super))?\b/);
-  const memory = text.match(/\b(\d{1,2})\s?gb\b/);
-  const model = text.match(/\b(ventus|shadow|inspire)\s?([23]x)\b/);
-  if (card && model && memory && /\bmsi\b/.test(text) &&
-      !/\b(notebook|laptop|pc|equipo|combo|cooler|soporte|repuesto|fan|waterblock)\b/.test(text)) {
-    const edition = ["oc", "plus", "white", "black", "compact", "sff", "v2", "v3"].filter(t => text.split(" ").includes(t));
-    return ["msi", "rtx" + card[1], card[2], card[3], model[1], model[2], memory[1] + "gb", ...edition].filter(Boolean).join("-");
-  }
-  const phone = getPhoneCanonicalKey(input);
-  if (phone) return phone;
-
-  const ean = normalizeEan(input.ean);
-  if (ean) return `ean-${ean}`;
-
-  if (card || /\b(?:gtx|rx)\s?\d{4}|\b(?:notebook|laptop)\b.*\d+\s?(?:gb|tb)\b/.test(text)) return null;
-  const token = getStrongModelToken(input.name);
-
-  if (!token) return null;
-
-  const brandSlug = input.brand ? slugify(input.brand) : "";
-
-  return brandSlug ? `${brandSlug}-${token}` : token;
+  return resolveCanonicalKeyWithConfidence(input).key;
 }
 
 export type ProductIdentityInput = {
@@ -447,37 +585,72 @@ export type ProductIdentityInput = {
   ean?: string | null;
   slug?: string | null;
   storeSlug?: string | null;
+  condition?: "NEW" | "USED" | "REFURBISHED" | "UNKNOWN" | null;
 };
 
 export type ResolvedProductIdentity = {
   canonicalKey: string | null;
+  matchConfidence: number;
   slug: string;
   specs: VariantSpecs;
+  conditionBucket: "new" | "used" | "refurbished";
 };
+
+function getConditionBucket(
+  condition: ProductIdentityInput["condition"],
+  text: string,
+): "new" | "used" | "refurbished" {
+  if (condition === "USED") return "used";
+  if (condition === "REFURBISHED") return "refurbished";
+  if (condition === "NEW") return "new";
+  if (/\b(reacondicionad[oa]|refurbished|remanufacturad[oa])\b/i.test(text)) return "refurbished";
+  if (/\b(usad[oa]|seminuev[oa]|segunda mano)\b/i.test(text)) return "used";
+  return "new";
+}
 
 // Identidad única y consistente para búsqueda, ficha, ofertas y persistencia.
 export function resolveProductIdentity(
   input: ProductIdentityInput,
 ): ResolvedProductIdentity {
-  const canonicalKey = getCanonicalProductKey({
+  const fullText =
+    input.title && input.title !== input.name
+      ? `${input.name} ${input.title}`
+      : input.name;
+  const conditionBucket = getConditionBucket(input.condition, fullText);
+  const resolved = resolveCanonicalKeyWithConfidence({
     name: input.name,
     brand: input.brand,
     ean: input.ean,
   });
-  const specs = extractVariantSpecs(
-    input.title && input.title !== input.name
-      ? `${input.name} ${input.title}`
-      : input.name,
-  );
-  const slug = canonicalKey ?? input.slug ?? slugify(input.name);
+  const specs = extractVariantSpecs(fullText);
+  const conditionSuffix =
+    conditionBucket === "used"
+      ? "-usado"
+      : conditionBucket === "refurbished"
+        ? "-reacondicionado"
+        : "";
+  const canonicalKey = resolved.key ? `${resolved.key}${conditionSuffix}` : null;
+  const baseSlug = canonicalKey ?? input.slug ?? slugify(input.name);
+  const slug =
+    conditionSuffix && !baseSlug.endsWith(conditionSuffix)
+      ? `${baseSlug}${conditionSuffix}`
+      : baseSlug;
 
-  return { canonicalKey, slug, specs };
+  return {
+    canonicalKey,
+    matchConfidence: resolved.confidence,
+    slug,
+    specs,
+    conditionBucket,
+  };
 }
 
 export type ConsistentVariantGroup<T> = {
   slug: string;
   canonicalKey: string | null;
+  matchConfidence: number;
   specs: VariantSpecs;
+  conditionBucket: "new" | "used" | "refurbished";
   items: T[];
 };
 
@@ -495,6 +668,8 @@ export function groupByConsistentVariant<T>(
   type Bucket = {
     baseSlug: string;
     canonicalKey: string | null;
+    matchConfidence: number;
+    conditionBucket: "new" | "used" | "refurbished";
     storeSlug: string | null;
     specs: VariantSpecs;
     items: T[];
@@ -511,17 +686,22 @@ export function groupByConsistentVariant<T>(
       : `store:${storeSlug ?? "unknown"}:${identity.slug}`;
 
     const candidates = bucketsByKey.get(bucketKey) ?? [];
-    const compatible = candidates.find((bucket) =>
-      areVariantSpecsCompatible(bucket.specs, identity.specs),
+    const compatible = candidates.find(
+      (bucket) =>
+        bucket.conditionBucket === identity.conditionBucket &&
+        areVariantSpecsCompatible(bucket.specs, identity.specs),
     );
 
     if (compatible) {
       compatible.items.push(item);
       compatible.specs = mergeVariantSpecs(compatible.specs, identity.specs);
+      compatible.matchConfidence = Math.max(compatible.matchConfidence, identity.matchConfidence);
     } else {
       candidates.push({
         baseSlug: identity.slug,
         canonicalKey: identity.canonicalKey,
+        matchConfidence: identity.matchConfidence,
+        conditionBucket: identity.conditionBucket,
         storeSlug,
         specs: identity.specs,
         items: [item],
@@ -569,6 +749,8 @@ export function groupByConsistentVariant<T>(
       groups.push({
         slug,
         canonicalKey: splitByVariant ? null : bucket.canonicalKey,
+        matchConfidence: splitByVariant ? 70 : bucket.matchConfidence,
+        conditionBucket: bucket.conditionBucket,
         specs: bucket.specs,
         items: bucket.items,
       });
@@ -576,4 +758,38 @@ export function groupByConsistentVariant<T>(
   }
 
   return groups;
+}
+
+export function levenshteinDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  const curr = new Array<number>(b.length + 1);
+  for (let i = 1; i <= a.length; i += 1) {
+    curr[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    for (let j = 0; j <= b.length; j += 1) prev[j] = curr[j];
+  }
+  return prev[b.length];
+}
+
+export function findClosestTerm(query: string, candidates: string[]): string | null {
+  const norm = normalizeProductName(query);
+  if (norm.length < 4) return null;
+  let best: { term: string; dist: number } | null = null;
+  const maxDist = norm.length <= 6 ? 1 : 2;
+  for (const candidate of candidates) {
+    const cNorm = normalizeProductName(candidate);
+    if (!cNorm || cNorm === norm) return null;
+    if (Math.abs(cNorm.length - norm.length) > maxDist) continue;
+    const dist = levenshteinDistance(norm, cNorm);
+    if (dist > 0 && dist <= maxDist && (!best || dist < best.dist)) {
+      best = { term: candidate, dist };
+    }
+  }
+  return best?.term ?? null;
 }

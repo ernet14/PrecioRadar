@@ -413,7 +413,10 @@ export const ModelName = {
   BankPromo: 'BankPromo',
   WeeklyFeaturedProduct: 'WeeklyFeaturedProduct',
   BankPromoBotSource: 'BankPromoBotSource',
-  ApiKey: 'ApiKey'
+  ApiKey: 'ApiKey',
+  SearchSynonym: 'SearchSynonym',
+  DiscoveredMerchant: 'DiscoveredMerchant',
+  DiscoveryJob: 'DiscoveryJob'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -429,7 +432,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "user" | "category" | "store" | "product" | "productOffer" | "priceHistory" | "productImportDraft" | "trackedProduct" | "alert" | "notification" | "clickTracking" | "productReview" | "productVote" | "pushSubscription" | "affiliateLink" | "searchLog" | "providerLog" | "scrapeJob" | "auditLog" | "mercadoLibreCache" | "productReport" | "newsletterSubscription" | "analyticsEvent" | "mercadoLibreAuth" | "systemHealthLog" | "dataRadarSnapshot" | "bankPromo" | "weeklyFeaturedProduct" | "bankPromoBotSource" | "apiKey"
+    modelProps: "user" | "category" | "store" | "product" | "productOffer" | "priceHistory" | "productImportDraft" | "trackedProduct" | "alert" | "notification" | "clickTracking" | "productReview" | "productVote" | "pushSubscription" | "affiliateLink" | "searchLog" | "providerLog" | "scrapeJob" | "auditLog" | "mercadoLibreCache" | "productReport" | "newsletterSubscription" | "analyticsEvent" | "mercadoLibreAuth" | "systemHealthLog" | "dataRadarSnapshot" | "bankPromo" | "weeklyFeaturedProduct" | "bankPromoBotSource" | "apiKey" | "searchSynonym" | "discoveredMerchant" | "discoveryJob"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -2653,6 +2656,228 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    SearchSynonym: {
+      payload: Prisma.$SearchSynonymPayload<ExtArgs>
+      fields: Prisma.SearchSynonymFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.SearchSynonymFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SearchSynonymPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.SearchSynonymFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SearchSynonymPayload>
+        }
+        findFirst: {
+          args: Prisma.SearchSynonymFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SearchSynonymPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.SearchSynonymFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SearchSynonymPayload>
+        }
+        findMany: {
+          args: Prisma.SearchSynonymFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SearchSynonymPayload>[]
+        }
+        create: {
+          args: Prisma.SearchSynonymCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SearchSynonymPayload>
+        }
+        createMany: {
+          args: Prisma.SearchSynonymCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.SearchSynonymCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SearchSynonymPayload>[]
+        }
+        delete: {
+          args: Prisma.SearchSynonymDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SearchSynonymPayload>
+        }
+        update: {
+          args: Prisma.SearchSynonymUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SearchSynonymPayload>
+        }
+        deleteMany: {
+          args: Prisma.SearchSynonymDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.SearchSynonymUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.SearchSynonymUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SearchSynonymPayload>[]
+        }
+        upsert: {
+          args: Prisma.SearchSynonymUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$SearchSynonymPayload>
+        }
+        aggregate: {
+          args: Prisma.SearchSynonymAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateSearchSynonym>
+        }
+        groupBy: {
+          args: Prisma.SearchSynonymGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.SearchSynonymGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.SearchSynonymCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.SearchSynonymCountAggregateOutputType> | number
+        }
+      }
+    }
+    DiscoveredMerchant: {
+      payload: Prisma.$DiscoveredMerchantPayload<ExtArgs>
+      fields: Prisma.DiscoveredMerchantFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.DiscoveredMerchantFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveredMerchantPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.DiscoveredMerchantFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveredMerchantPayload>
+        }
+        findFirst: {
+          args: Prisma.DiscoveredMerchantFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveredMerchantPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.DiscoveredMerchantFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveredMerchantPayload>
+        }
+        findMany: {
+          args: Prisma.DiscoveredMerchantFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveredMerchantPayload>[]
+        }
+        create: {
+          args: Prisma.DiscoveredMerchantCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveredMerchantPayload>
+        }
+        createMany: {
+          args: Prisma.DiscoveredMerchantCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.DiscoveredMerchantCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveredMerchantPayload>[]
+        }
+        delete: {
+          args: Prisma.DiscoveredMerchantDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveredMerchantPayload>
+        }
+        update: {
+          args: Prisma.DiscoveredMerchantUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveredMerchantPayload>
+        }
+        deleteMany: {
+          args: Prisma.DiscoveredMerchantDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.DiscoveredMerchantUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.DiscoveredMerchantUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveredMerchantPayload>[]
+        }
+        upsert: {
+          args: Prisma.DiscoveredMerchantUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveredMerchantPayload>
+        }
+        aggregate: {
+          args: Prisma.DiscoveredMerchantAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateDiscoveredMerchant>
+        }
+        groupBy: {
+          args: Prisma.DiscoveredMerchantGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.DiscoveredMerchantGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.DiscoveredMerchantCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.DiscoveredMerchantCountAggregateOutputType> | number
+        }
+      }
+    }
+    DiscoveryJob: {
+      payload: Prisma.$DiscoveryJobPayload<ExtArgs>
+      fields: Prisma.DiscoveryJobFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.DiscoveryJobFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveryJobPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.DiscoveryJobFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveryJobPayload>
+        }
+        findFirst: {
+          args: Prisma.DiscoveryJobFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveryJobPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.DiscoveryJobFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveryJobPayload>
+        }
+        findMany: {
+          args: Prisma.DiscoveryJobFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveryJobPayload>[]
+        }
+        create: {
+          args: Prisma.DiscoveryJobCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveryJobPayload>
+        }
+        createMany: {
+          args: Prisma.DiscoveryJobCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.DiscoveryJobCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveryJobPayload>[]
+        }
+        delete: {
+          args: Prisma.DiscoveryJobDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveryJobPayload>
+        }
+        update: {
+          args: Prisma.DiscoveryJobUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveryJobPayload>
+        }
+        deleteMany: {
+          args: Prisma.DiscoveryJobDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.DiscoveryJobUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.DiscoveryJobUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveryJobPayload>[]
+        }
+        upsert: {
+          args: Prisma.DiscoveryJobUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DiscoveryJobPayload>
+        }
+        aggregate: {
+          args: Prisma.DiscoveryJobAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateDiscoveryJob>
+        }
+        groupBy: {
+          args: Prisma.DiscoveryJobGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.DiscoveryJobGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.DiscoveryJobCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.DiscoveryJobCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -2747,10 +2972,16 @@ export const ProductScalarFieldEnum = {
   slug: 'slug',
   brand: 'brand',
   model: 'model',
+  ean: 'ean',
+  mpn: 'mpn',
+  variantKey: 'variantKey',
   categoryId: 'categoryId',
   imageUrl: 'imageUrl',
   isDemo: 'isDemo',
   normalizedName: 'normalizedName',
+  searchHits: 'searchHits',
+  lastSearchedAt: 'lastSearchedAt',
+  nextDiscoveryAt: 'nextDiscoveryAt',
   aiDescription: 'aiDescription',
   aiDescriptionAt: 'aiDescriptionAt',
   deletedAt: 'deletedAt',
@@ -2768,6 +2999,19 @@ export const ProductOfferScalarFieldEnum = {
   externalId: 'externalId',
   title: 'title',
   price: 'price',
+  listPrice: 'listPrice',
+  cashPrice: 'cashPrice',
+  transferPrice: 'transferPrice',
+  installmentsCount: 'installmentsCount',
+  installmentAmount: 'installmentAmount',
+  installmentsInterestFree: 'installmentsInterestFree',
+  totalFinancedPrice: 'totalFinancedPrice',
+  shippingCost: 'shippingCost',
+  freeShipping: 'freeShipping',
+  ean: 'ean',
+  sku: 'sku',
+  matchConfidence: 'matchConfidence',
+  priceVerified: 'priceVerified',
   currency: 'currency',
   productUrl: 'productUrl',
   affiliateUrl: 'affiliateUrl',
@@ -2776,6 +3020,8 @@ export const ProductOfferScalarFieldEnum = {
   condition: 'condition',
   isDemo: 'isDemo',
   lastCheckedAt: 'lastCheckedAt',
+  lastError: 'lastError',
+  consecutiveFailures: 'consecutiveFailures',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -2947,6 +3193,8 @@ export const SearchLogScalarFieldEnum = {
   id: 'id',
   userId: 'userId',
   query: 'query',
+  normalizedQuery: 'normalizedQuery',
+  resultsCount: 'resultsCount',
   detectedType: 'detectedType',
   categoryId: 'categoryId',
   createdAt: 'createdAt'
@@ -3191,6 +3439,55 @@ export const ApiKeyScalarFieldEnum = {
 export type ApiKeyScalarFieldEnum = (typeof ApiKeyScalarFieldEnum)[keyof typeof ApiKeyScalarFieldEnum]
 
 
+export const SearchSynonymScalarFieldEnum = {
+  id: 'id',
+  term: 'term',
+  canonicalTerm: 'canonicalTerm',
+  hits: 'hits',
+  source: 'source',
+  active: 'active',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type SearchSynonymScalarFieldEnum = (typeof SearchSynonymScalarFieldEnum)[keyof typeof SearchSynonymScalarFieldEnum]
+
+
+export const DiscoveredMerchantScalarFieldEnum = {
+  id: 'id',
+  host: 'host',
+  seenCount: 'seenCount',
+  sampleQueries: 'sampleQueries',
+  status: 'status',
+  lastSeenAt: 'lastSeenAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type DiscoveredMerchantScalarFieldEnum = (typeof DiscoveredMerchantScalarFieldEnum)[keyof typeof DiscoveredMerchantScalarFieldEnum]
+
+
+export const DiscoveryJobScalarFieldEnum = {
+  id: 'id',
+  jobType: 'jobType',
+  dedupeKey: 'dedupeKey',
+  payload: 'payload',
+  providerSlug: 'providerSlug',
+  priority: 'priority',
+  status: 'status',
+  attempts: 'attempts',
+  maxAttempts: 'maxAttempts',
+  runAfter: 'runAfter',
+  lockedAt: 'lockedAt',
+  lockedBy: 'lockedBy',
+  lastError: 'lastError',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type DiscoveryJobScalarFieldEnum = (typeof DiscoveryJobScalarFieldEnum)[keyof typeof DiscoveryJobScalarFieldEnum]
+
+
 export const SortOrder = {
   asc: 'asc',
   desc: 'desc'
@@ -3295,6 +3592,20 @@ export type BooleanFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel,
 
 
 /**
+ * Reference to a field of type 'Int'
+ */
+export type IntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int'>
+    
+
+
+/**
+ * Reference to a field of type 'Int[]'
+ */
+export type ListIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int[]'>
+    
+
+
+/**
  * Reference to a field of type 'Decimal'
  */
 export type DecimalFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Decimal'>
@@ -3361,20 +3672,6 @@ export type EnumNotificationChannelFieldRefInput<$PrismaModel> = FieldRefInputTy
  * Reference to a field of type 'NotificationChannel[]'
  */
 export type ListEnumNotificationChannelFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'NotificationChannel[]'>
-    
-
-
-/**
- * Reference to a field of type 'Int'
- */
-export type IntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int'>
-    
-
-
-/**
- * Reference to a field of type 'Int[]'
- */
-export type ListIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int[]'>
     
 
 
@@ -3559,6 +3856,9 @@ export type GlobalOmitConfig = {
   weeklyFeaturedProduct?: Prisma.WeeklyFeaturedProductOmit
   bankPromoBotSource?: Prisma.BankPromoBotSourceOmit
   apiKey?: Prisma.ApiKeyOmit
+  searchSynonym?: Prisma.SearchSynonymOmit
+  discoveredMerchant?: Prisma.DiscoveredMerchantOmit
+  discoveryJob?: Prisma.DiscoveryJobOmit
 }
 
 /* Types for Logging */

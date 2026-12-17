@@ -69,11 +69,19 @@ export function parseMerchantProduct(input: string, html: string): ProviderProdu
     conditions.some(c => !["new", "newcondition"].includes(c))) return null;
   const brand = field(object(product?.brand).name) || field(meta("brand")) ||
     title.match(/\b(msi|asus|gigabyte|palit|sapphire|zotac|intel|amd|logitech|kingston|samsung)\b/i)?.[0];
+  const rawImage = product?.image;
+  const imageUrl =
+    (typeof rawImage === "string" ? rawImage : Array.isArray(rawImage) && typeof rawImage[0] === "string" ? rawImage[0] : null) ||
+    $('meta[property="og:image"]').attr("content") ||
+    null;
+  const sku = field(product?.sku) || field(product?.mpn) || null;
+  const rawGtin = field(product?.gtin13) || field(product?.gtin) || field(product?.gtin14) || null;
   const normalizedName = normalizeProductName(title);
   const externalId = createHash("sha256").update(url).digest("hex").slice(0, 32);
   return {
     externalId, storeSlug: store.slug, storeName: store.name, provider: store.slug,
-    name: title, title, normalizedName, brand, productUrl: canonical, price: prices[0], currency: "ARS",
+    name: title, title, normalizedName, brand, sku, ean: rawGtin, imageUrl,
+    productUrl: canonical, price: prices[0], cashPrice: prices[0], priceVerified: true, currency: "ARS",
     condition: conditions.length ? "NEW" : "UNKNOWN", available: stocks[0] === "instock",
     categorySlug: /\b(rtx|gtx|radeon|placa de video|vga)\s?\d*/.test(normalizedName) &&
       !/\b(notebook|laptop|pc gamer)\b/.test(normalizedName) ? "componentes-pc" : undefined,

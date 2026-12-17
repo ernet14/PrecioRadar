@@ -469,14 +469,6 @@ export type ProviderLogUncheckedUpdateManyWithoutStoreNestedInput = {
   deleteMany?: Prisma.ProviderLogScalarWhereInput | Prisma.ProviderLogScalarWhereInput[]
 }
 
-export type NullableIntFieldUpdateOperationsInput = {
-  set?: number | null
-  increment?: number
-  decrement?: number
-  multiply?: number
-  divide?: number
-}
-
 export type ProviderLogCreateWithoutStoreInput = {
   id?: string
   provider: string

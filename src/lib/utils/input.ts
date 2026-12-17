@@ -1,5 +1,10 @@
-import { merchantPage } from "@/lib/webStores";
+import { merchantPage, webStores } from "@/lib/webStores";
+import { getRegisteredStoreHosts } from "@/providers/stores/registry";
 import type { InputType } from "@/types";
+
+const webStoreHostSet = new Set<string>(
+  webStores.map((s) => s.host.replace(/^www\./, "").toLowerCase()),
+);
 
 const allowedSearchHosts = [
   "mercadolibre.com.ar",
@@ -16,6 +21,7 @@ const allowedSearchHosts = [
   "megatone.net",
   "tiendamia.com",
   "temu.com",
+  ...getRegisteredStoreHosts().filter((h) => !webStoreHostSet.has(h)),
 ];
 
 const allowedAffiliateHosts = [
@@ -33,9 +39,11 @@ const allowedAffiliateHosts = [
 
 const allowedImageHosts = [
   ...allowedSearchHosts,
+  ...Array.from(webStoreHostSet),
   "mlstatic.com",
   "vtexassets.com",
   "vteximg.com.br",
+  "cdn.shopify.com",
   "fravega.com",
   "images.fravega.com",
 ];
@@ -100,7 +108,10 @@ export function isAllowedSearchUrl(input: string) {
 
   if (!parsedUrl) return false;
 
-  return isAllowedHost(parsedUrl.hostname, allowedSearchHosts);
+  return (
+    isAllowedHost(parsedUrl.hostname, allowedSearchHosts) ||
+    merchantPage(input) !== null
+  );
 }
 
 export function isAllowedOutboundUrl(input: string) {

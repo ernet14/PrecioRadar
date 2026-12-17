@@ -1,4 +1,4 @@
-import type { CurrencyCode, ProductCondition } from "@/types";
+import type { CurrencyCode, OfferPriceBreakdown, ProductCondition } from "@/types";
 
 export type ProviderPriceInput = {
   productId?: string;
@@ -7,7 +7,7 @@ export type ProviderPriceInput = {
   lastKnownPrice?: number;
 };
 
-export type ProviderPrice = {
+export type ProviderPrice = OfferPriceBreakdown & {
   externalId: string;
   price: number;
   currency: CurrencyCode;
@@ -16,7 +16,7 @@ export type ProviderPrice = {
   lastCheckedAt: Date;
 };
 
-export type ProviderProduct = {
+export type ProviderProduct = OfferPriceBreakdown & {
   externalId: string;
   provider: string;
   slug?: string;
@@ -31,6 +31,10 @@ export type ProviderProduct = {
   // Código de barras (EAN/GTIN) cuando el provider lo expone. Es la clave más
   // confiable para agrupar el mismo producto entre tiendas.
   ean?: string | null;
+  // SKU / MPN del fabricante o tienda cuando existe.
+  sku?: string | null;
+  matchConfidence?: number;
+  priceVerified?: boolean;
   categorySlug?: string | null;
   imageUrl?: string | null;
   productUrl: string;
@@ -42,6 +46,12 @@ export type ProviderProduct = {
   lastCheckedAt: Date;
 };
 
+export type CatalogPageInput = {
+  page: number; // 1-indexed
+  pageSize: number;
+  categoryPath?: string;
+};
+
 export interface StoreProvider {
   name: string;
   // Si está bloqueado, el provider no hace requests de red (devuelve vacío) y
@@ -50,6 +60,7 @@ export interface StoreProvider {
   blocked?: boolean;
   searchProducts(query: string): Promise<ProviderProduct[]>;
   searchProductsByEan?(ean: string): Promise<ProviderProduct[]>;
+  listCatalogPage?(input: CatalogPageInput): Promise<ProviderProduct[]>;
   getProductByUrl(url: string): Promise<ProviderProduct | null>;
   getCurrentPrice(input: ProviderPriceInput): Promise<ProviderPrice | null>;
   normalizeProductData(data: unknown): ProviderProduct;

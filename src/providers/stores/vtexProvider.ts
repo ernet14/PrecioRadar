@@ -1,3 +1,4 @@
+import { extractVtexPriceBreakdown } from "@/lib/pricing";
 import { normalizeProductName, slugify } from "@/lib/utils";
 import { normalizeCategorySlug } from "@/data/categories";
 import {
@@ -6,6 +7,7 @@ import {
   recordCircuitSuccess,
 } from "@/lib/circuitBreaker";
 import type {
+  CatalogPageInput,
   ProviderPrice,
   ProviderPriceInput,
   ProviderProduct,
@@ -49,12 +51,15 @@ type VtexCommertialOffer = {
   ListPrice?: unknown;
   IsAvailable?: unknown;
   AvailableQuantity?: unknown;
+  Installments?: unknown;
 };
 
 type VtexSeller = { commertialOffer?: VtexCommertialOffer };
 
 type VtexItem = {
   itemId?: unknown;
+  name?: unknown;
+  nameComplete?: unknown;
   ean?: unknown;
   referenceId?: { Value?: unknown }[];
   images?: { imageUrl?: unknown }[];
@@ -76,18 +81,26 @@ function asVtexProduct(data: unknown): VtexProduct | null {
   return data as VtexProduct;
 }
 
-function getBestOffer(product: VtexProduct): { price: number; available: boolean } | null {
-  const offer = product.items?.[0]?.sellers?.[0]?.commertialOffer;
+function getBestOfferFromItem(item: VtexItem | undefined): {
+  price: number;
+  listPrice?: unknown;
+  installments?: unknown;
+  available: boolean;
+} | null {
+  const offer = item?.sellers?.[0]?.commertialOffer;
   if (!offer || typeof offer.Price !== "number" || !Number.isFinite(offer.Price) || offer.Price <= 0) {
     return null;
   }
-  // VTEX solo devuelve en la búsqueda productos listados y con precio, así que
-  // un Price > 0 ya implica que el producto se puede comprar. NO usamos
-  // IsAvailable/AvailableQuantity como condición de stock porque VTEX los
-  // calcula según la región del que consulta: desde un datacenter fuera de
-  // Argentina (p. ej. el server de Vercel en US) devuelven false/0 aunque el
-  // producto esté disponible en AR, lo que marcaba todo como "sin stock".
-  return { price: offer.Price, available: true };
+  return {
+    price: offer.Price,
+    listPrice: offer.ListPrice,
+    installments: offer.Installments,
+    available: true,
+  };
+}
+
+function getBestOffer(product: VtexProduct) {
+  return getBestOfferFromItem(product.items?.[0]);
 }
 
 function getRateLimitBackoffMs(response: Response) {
@@ -361,6 +374,30 @@ export function createVtexProvider(config: VtexStoreConfig): StoreProvider {
       return products;
     },
 
+    async listCatalogPage({ page, pageSize, categoryPath }: CatalogPageInput) {
+      if (blocked || isCircuitOpen(circuitName)) return [];
+      const safePage = Math.max(1, Math.floor(page));
+      const safeSize = Math.min(48, Math.max(1, Math.floor(pageSize)));
+      const from = (safePage - 1) * safeSize;
+      // VTEX limits _to to 2500 on public catalog search.
+      if (from > 2450) return [];
+      const to = Math.min(2499, from + safeSize - 1);
+      const prefix = categoryPath ? `/${categoryPath.replace(/^\/+|\/+$/g, "")}` : "";
+      const path = `/api/catalog_system/pub/products/search${prefix}?_from=${from}&_to=${to}${scParam}`;
+      const result = await fetchVtex(path);
+      if (result.errorMessage || !Array.isArray(result.data)) return [];
+      recordCircuitSuccess(circuitName);
+      const products: ProviderProduct[] = [];
+      for (const raw of result.data) {
+        try {
+          products.push(provider.normalizeProductData(raw));
+        } catch {
+          // ignore unnormalizable item
+        }
+      }
+      return products;
+    },
+
     async getProductByUrl(url: string) {
       if (blocked) return null;
       try {
@@ -414,6 +451,13 @@ export function createVtexProvider(config: VtexStoreConfig): StoreProvider {
         return {
           externalId: product.externalId,
           price: product.price,
+          listPrice: product.listPrice,
+          cashPrice: product.cashPrice,
+          transferPrice: product.transferPrice,
+          installmentsCount: product.installmentsCount,
+          installmentAmount: product.installmentAmount,
+          installmentsInterestFree: product.installmentsInterestFree,
+          totalFinancedPrice: product.totalFinancedPrice,
           currency: product.currency,
           available: product.available,
           isDemo: product.isDemo,
@@ -439,6 +483,18 @@ export function createVtexProvider(config: VtexStoreConfig): StoreProvider {
         throw new TypeError(`${name} no pudo normalizar el producto VTEX.`);
       }
 
+      const firstItem = product.items?.[0];
+      const sku =
+        typeof firstItem?.referenceId?.[0]?.Value === "string" &&
+        firstItem.referenceId[0].Value.trim()
+          ? firstItem.referenceId[0].Value.trim().slice(0, 80)
+          : null;
+      const breakdown = extractVtexPriceBreakdown({
+        price: offer.price,
+        listPrice: offer.listPrice,
+        installments: offer.installments,
+      });
+
       return {
         externalId: product.productId,
         provider: name,
@@ -450,10 +506,13 @@ export function createVtexProvider(config: VtexStoreConfig): StoreProvider {
         brand: typeof product.brand === "string" ? product.brand : null,
         model: null,
         ean: getEan(product),
+        sku,
+        priceVerified: true,
         categorySlug: getCategorySlug(product),
         imageUrl: getImageUrl(product),
         productUrl: product.link,
         price: offer.price,
+        ...breakdown,
         currency: "ARS" as const,
         condition: "NEW" as const,
         available: offer.available,

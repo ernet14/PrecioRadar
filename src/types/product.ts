@@ -16,13 +16,29 @@ export type Product = {
   updatedAt?: DateLike;
 };
 
-export type ProductOffer = {
+export type OfferPriceBreakdown = {
+  listPrice?: number | null;
+  cashPrice?: number | null;
+  transferPrice?: number | null;
+  installmentsCount?: number | null;
+  installmentAmount?: number | null;
+  installmentsInterestFree?: boolean | null;
+  totalFinancedPrice?: number | null;
+  shippingCost?: number | null;
+  freeShipping?: boolean | null;
+};
+
+export type ProductOffer = OfferPriceBreakdown & {
   id: string;
   productId: string;
   storeId: string;
   externalId?: string | null;
   title: string;
   price: number;
+  ean?: string | null;
+  sku?: string | null;
+  matchConfidence?: number;
+  priceVerified?: boolean;
   currency: CurrencyCode;
   productUrl: string;
   affiliateUrl?: string | null;

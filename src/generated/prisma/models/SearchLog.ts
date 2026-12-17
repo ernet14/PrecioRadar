@@ -20,14 +20,26 @@ export type SearchLogModel = runtime.Types.Result.DefaultSelection<Prisma.$Searc
 
 export type AggregateSearchLog = {
   _count: SearchLogCountAggregateOutputType | null
+  _avg: SearchLogAvgAggregateOutputType | null
+  _sum: SearchLogSumAggregateOutputType | null
   _min: SearchLogMinAggregateOutputType | null
   _max: SearchLogMaxAggregateOutputType | null
+}
+
+export type SearchLogAvgAggregateOutputType = {
+  resultsCount: number | null
+}
+
+export type SearchLogSumAggregateOutputType = {
+  resultsCount: number | null
 }
 
 export type SearchLogMinAggregateOutputType = {
   id: string | null
   userId: string | null
   query: string | null
+  normalizedQuery: string | null
+  resultsCount: number | null
   detectedType: string | null
   categoryId: string | null
   createdAt: Date | null
@@ -37,6 +49,8 @@ export type SearchLogMaxAggregateOutputType = {
   id: string | null
   userId: string | null
   query: string | null
+  normalizedQuery: string | null
+  resultsCount: number | null
   detectedType: string | null
   categoryId: string | null
   createdAt: Date | null
@@ -46,6 +60,8 @@ export type SearchLogCountAggregateOutputType = {
   id: number
   userId: number
   query: number
+  normalizedQuery: number
+  resultsCount: number
   detectedType: number
   categoryId: number
   createdAt: number
@@ -53,10 +69,20 @@ export type SearchLogCountAggregateOutputType = {
 }
 
 
+export type SearchLogAvgAggregateInputType = {
+  resultsCount?: true
+}
+
+export type SearchLogSumAggregateInputType = {
+  resultsCount?: true
+}
+
 export type SearchLogMinAggregateInputType = {
   id?: true
   userId?: true
   query?: true
+  normalizedQuery?: true
+  resultsCount?: true
   detectedType?: true
   categoryId?: true
   createdAt?: true
@@ -66,6 +92,8 @@ export type SearchLogMaxAggregateInputType = {
   id?: true
   userId?: true
   query?: true
+  normalizedQuery?: true
+  resultsCount?: true
   detectedType?: true
   categoryId?: true
   createdAt?: true
@@ -75,6 +103,8 @@ export type SearchLogCountAggregateInputType = {
   id?: true
   userId?: true
   query?: true
+  normalizedQuery?: true
+  resultsCount?: true
   detectedType?: true
   categoryId?: true
   createdAt?: true
@@ -119,6 +149,18 @@ export type SearchLogAggregateArgs<ExtArgs extends runtime.Types.Extensions.Inte
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
    * 
+   * Select which fields to average
+  **/
+  _avg?: SearchLogAvgAggregateInputType
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+   * 
+   * Select which fields to sum
+  **/
+  _sum?: SearchLogSumAggregateInputType
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+   * 
    * Select which fields to find the minimum value
   **/
   _min?: SearchLogMinAggregateInputType
@@ -149,6 +191,8 @@ export type SearchLogGroupByArgs<ExtArgs extends runtime.Types.Extensions.Intern
   take?: number
   skip?: number
   _count?: SearchLogCountAggregateInputType | true
+  _avg?: SearchLogAvgAggregateInputType
+  _sum?: SearchLogSumAggregateInputType
   _min?: SearchLogMinAggregateInputType
   _max?: SearchLogMaxAggregateInputType
 }
@@ -157,10 +201,14 @@ export type SearchLogGroupByOutputType = {
   id: string
   userId: string | null
   query: string
+  normalizedQuery: string | null
+  resultsCount: number
   detectedType: string
   categoryId: string | null
   createdAt: Date
   _count: SearchLogCountAggregateOutputType | null
+  _avg: SearchLogAvgAggregateOutputType | null
+  _sum: SearchLogSumAggregateOutputType | null
   _min: SearchLogMinAggregateOutputType | null
   _max: SearchLogMaxAggregateOutputType | null
 }
@@ -187,6 +235,8 @@ export type SearchLogWhereInput = {
   id?: Prisma.UuidFilter<"SearchLog"> | string
   userId?: Prisma.UuidNullableFilter<"SearchLog"> | string | null
   query?: Prisma.StringFilter<"SearchLog"> | string
+  normalizedQuery?: Prisma.StringNullableFilter<"SearchLog"> | string | null
+  resultsCount?: Prisma.IntFilter<"SearchLog"> | number
   detectedType?: Prisma.StringFilter<"SearchLog"> | string
   categoryId?: Prisma.UuidNullableFilter<"SearchLog"> | string | null
   createdAt?: Prisma.DateTimeFilter<"SearchLog"> | Date | string
@@ -198,6 +248,8 @@ export type SearchLogOrderByWithRelationInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrderInput | Prisma.SortOrder
   query?: Prisma.SortOrder
+  normalizedQuery?: Prisma.SortOrderInput | Prisma.SortOrder
+  resultsCount?: Prisma.SortOrder
   detectedType?: Prisma.SortOrder
   categoryId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -212,6 +264,8 @@ export type SearchLogWhereUniqueInput = Prisma.AtLeast<{
   NOT?: Prisma.SearchLogWhereInput | Prisma.SearchLogWhereInput[]
   userId?: Prisma.UuidNullableFilter<"SearchLog"> | string | null
   query?: Prisma.StringFilter<"SearchLog"> | string
+  normalizedQuery?: Prisma.StringNullableFilter<"SearchLog"> | string | null
+  resultsCount?: Prisma.IntFilter<"SearchLog"> | number
   detectedType?: Prisma.StringFilter<"SearchLog"> | string
   categoryId?: Prisma.UuidNullableFilter<"SearchLog"> | string | null
   createdAt?: Prisma.DateTimeFilter<"SearchLog"> | Date | string
@@ -223,12 +277,16 @@ export type SearchLogOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrderInput | Prisma.SortOrder
   query?: Prisma.SortOrder
+  normalizedQuery?: Prisma.SortOrderInput | Prisma.SortOrder
+  resultsCount?: Prisma.SortOrder
   detectedType?: Prisma.SortOrder
   categoryId?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.SearchLogCountOrderByAggregateInput
+  _avg?: Prisma.SearchLogAvgOrderByAggregateInput
   _max?: Prisma.SearchLogMaxOrderByAggregateInput
   _min?: Prisma.SearchLogMinOrderByAggregateInput
+  _sum?: Prisma.SearchLogSumOrderByAggregateInput
 }
 
 export type SearchLogScalarWhereWithAggregatesInput = {
@@ -238,6 +296,8 @@ export type SearchLogScalarWhereWithAggregatesInput = {
   id?: Prisma.UuidWithAggregatesFilter<"SearchLog"> | string
   userId?: Prisma.UuidNullableWithAggregatesFilter<"SearchLog"> | string | null
   query?: Prisma.StringWithAggregatesFilter<"SearchLog"> | string
+  normalizedQuery?: Prisma.StringNullableWithAggregatesFilter<"SearchLog"> | string | null
+  resultsCount?: Prisma.IntWithAggregatesFilter<"SearchLog"> | number
   detectedType?: Prisma.StringWithAggregatesFilter<"SearchLog"> | string
   categoryId?: Prisma.UuidNullableWithAggregatesFilter<"SearchLog"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"SearchLog"> | Date | string
@@ -246,6 +306,8 @@ export type SearchLogScalarWhereWithAggregatesInput = {
 export type SearchLogCreateInput = {
   id?: string
   query: string
+  normalizedQuery?: string | null
+  resultsCount?: number
   detectedType: string
   createdAt?: Date | string
   user?: Prisma.UserCreateNestedOneWithoutSearchLogsInput
@@ -256,6 +318,8 @@ export type SearchLogUncheckedCreateInput = {
   id?: string
   userId?: string | null
   query: string
+  normalizedQuery?: string | null
+  resultsCount?: number
   detectedType: string
   categoryId?: string | null
   createdAt?: Date | string
@@ -264,6 +328,8 @@ export type SearchLogUncheckedCreateInput = {
 export type SearchLogUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   query?: Prisma.StringFieldUpdateOperationsInput | string
+  normalizedQuery?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  resultsCount?: Prisma.IntFieldUpdateOperationsInput | number
   detectedType?: Prisma.StringFieldUpdateOperationsInput | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneWithoutSearchLogsNestedInput
@@ -274,6 +340,8 @@ export type SearchLogUncheckedUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   query?: Prisma.StringFieldUpdateOperationsInput | string
+  normalizedQuery?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  resultsCount?: Prisma.IntFieldUpdateOperationsInput | number
   detectedType?: Prisma.StringFieldUpdateOperationsInput | string
   categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -283,6 +351,8 @@ export type SearchLogCreateManyInput = {
   id?: string
   userId?: string | null
   query: string
+  normalizedQuery?: string | null
+  resultsCount?: number
   detectedType: string
   categoryId?: string | null
   createdAt?: Date | string
@@ -291,6 +361,8 @@ export type SearchLogCreateManyInput = {
 export type SearchLogUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   query?: Prisma.StringFieldUpdateOperationsInput | string
+  normalizedQuery?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  resultsCount?: Prisma.IntFieldUpdateOperationsInput | number
   detectedType?: Prisma.StringFieldUpdateOperationsInput | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -299,6 +371,8 @@ export type SearchLogUncheckedUpdateManyInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   query?: Prisma.StringFieldUpdateOperationsInput | string
+  normalizedQuery?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  resultsCount?: Prisma.IntFieldUpdateOperationsInput | number
   detectedType?: Prisma.StringFieldUpdateOperationsInput | string
   categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -318,15 +392,23 @@ export type SearchLogCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   query?: Prisma.SortOrder
+  normalizedQuery?: Prisma.SortOrder
+  resultsCount?: Prisma.SortOrder
   detectedType?: Prisma.SortOrder
   categoryId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+}
+
+export type SearchLogAvgOrderByAggregateInput = {
+  resultsCount?: Prisma.SortOrder
 }
 
 export type SearchLogMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   query?: Prisma.SortOrder
+  normalizedQuery?: Prisma.SortOrder
+  resultsCount?: Prisma.SortOrder
   detectedType?: Prisma.SortOrder
   categoryId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -336,9 +418,15 @@ export type SearchLogMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   query?: Prisma.SortOrder
+  normalizedQuery?: Prisma.SortOrder
+  resultsCount?: Prisma.SortOrder
   detectedType?: Prisma.SortOrder
   categoryId?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
+}
+
+export type SearchLogSumOrderByAggregateInput = {
+  resultsCount?: Prisma.SortOrder
 }
 
 export type SearchLogCreateNestedManyWithoutUserInput = {
@@ -428,6 +516,8 @@ export type SearchLogUncheckedUpdateManyWithoutCategoryNestedInput = {
 export type SearchLogCreateWithoutUserInput = {
   id?: string
   query: string
+  normalizedQuery?: string | null
+  resultsCount?: number
   detectedType: string
   createdAt?: Date | string
   category?: Prisma.CategoryCreateNestedOneWithoutSearchLogsInput
@@ -436,6 +526,8 @@ export type SearchLogCreateWithoutUserInput = {
 export type SearchLogUncheckedCreateWithoutUserInput = {
   id?: string
   query: string
+  normalizedQuery?: string | null
+  resultsCount?: number
   detectedType: string
   categoryId?: string | null
   createdAt?: Date | string
@@ -474,6 +566,8 @@ export type SearchLogScalarWhereInput = {
   id?: Prisma.UuidFilter<"SearchLog"> | string
   userId?: Prisma.UuidNullableFilter<"SearchLog"> | string | null
   query?: Prisma.StringFilter<"SearchLog"> | string
+  normalizedQuery?: Prisma.StringNullableFilter<"SearchLog"> | string | null
+  resultsCount?: Prisma.IntFilter<"SearchLog"> | number
   detectedType?: Prisma.StringFilter<"SearchLog"> | string
   categoryId?: Prisma.UuidNullableFilter<"SearchLog"> | string | null
   createdAt?: Prisma.DateTimeFilter<"SearchLog"> | Date | string
@@ -482,6 +576,8 @@ export type SearchLogScalarWhereInput = {
 export type SearchLogCreateWithoutCategoryInput = {
   id?: string
   query: string
+  normalizedQuery?: string | null
+  resultsCount?: number
   detectedType: string
   createdAt?: Date | string
   user?: Prisma.UserCreateNestedOneWithoutSearchLogsInput
@@ -491,6 +587,8 @@ export type SearchLogUncheckedCreateWithoutCategoryInput = {
   id?: string
   userId?: string | null
   query: string
+  normalizedQuery?: string | null
+  resultsCount?: number
   detectedType: string
   createdAt?: Date | string
 }
@@ -524,6 +622,8 @@ export type SearchLogUpdateManyWithWhereWithoutCategoryInput = {
 export type SearchLogCreateManyUserInput = {
   id?: string
   query: string
+  normalizedQuery?: string | null
+  resultsCount?: number
   detectedType: string
   categoryId?: string | null
   createdAt?: Date | string
@@ -532,6 +632,8 @@ export type SearchLogCreateManyUserInput = {
 export type SearchLogUpdateWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   query?: Prisma.StringFieldUpdateOperationsInput | string
+  normalizedQuery?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  resultsCount?: Prisma.IntFieldUpdateOperationsInput | number
   detectedType?: Prisma.StringFieldUpdateOperationsInput | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   category?: Prisma.CategoryUpdateOneWithoutSearchLogsNestedInput
@@ -540,6 +642,8 @@ export type SearchLogUpdateWithoutUserInput = {
 export type SearchLogUncheckedUpdateWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   query?: Prisma.StringFieldUpdateOperationsInput | string
+  normalizedQuery?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  resultsCount?: Prisma.IntFieldUpdateOperationsInput | number
   detectedType?: Prisma.StringFieldUpdateOperationsInput | string
   categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -548,6 +652,8 @@ export type SearchLogUncheckedUpdateWithoutUserInput = {
 export type SearchLogUncheckedUpdateManyWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   query?: Prisma.StringFieldUpdateOperationsInput | string
+  normalizedQuery?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  resultsCount?: Prisma.IntFieldUpdateOperationsInput | number
   detectedType?: Prisma.StringFieldUpdateOperationsInput | string
   categoryId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -557,6 +663,8 @@ export type SearchLogCreateManyCategoryInput = {
   id?: string
   userId?: string | null
   query: string
+  normalizedQuery?: string | null
+  resultsCount?: number
   detectedType: string
   createdAt?: Date | string
 }
@@ -564,6 +672,8 @@ export type SearchLogCreateManyCategoryInput = {
 export type SearchLogUpdateWithoutCategoryInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   query?: Prisma.StringFieldUpdateOperationsInput | string
+  normalizedQuery?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  resultsCount?: Prisma.IntFieldUpdateOperationsInput | number
   detectedType?: Prisma.StringFieldUpdateOperationsInput | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneWithoutSearchLogsNestedInput
@@ -573,6 +683,8 @@ export type SearchLogUncheckedUpdateWithoutCategoryInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   query?: Prisma.StringFieldUpdateOperationsInput | string
+  normalizedQuery?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  resultsCount?: Prisma.IntFieldUpdateOperationsInput | number
   detectedType?: Prisma.StringFieldUpdateOperationsInput | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -581,6 +693,8 @@ export type SearchLogUncheckedUpdateManyWithoutCategoryInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   query?: Prisma.StringFieldUpdateOperationsInput | string
+  normalizedQuery?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  resultsCount?: Prisma.IntFieldUpdateOperationsInput | number
   detectedType?: Prisma.StringFieldUpdateOperationsInput | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -591,6 +705,8 @@ export type SearchLogSelect<ExtArgs extends runtime.Types.Extensions.InternalArg
   id?: boolean
   userId?: boolean
   query?: boolean
+  normalizedQuery?: boolean
+  resultsCount?: boolean
   detectedType?: boolean
   categoryId?: boolean
   createdAt?: boolean
@@ -602,6 +718,8 @@ export type SearchLogSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Ext
   id?: boolean
   userId?: boolean
   query?: boolean
+  normalizedQuery?: boolean
+  resultsCount?: boolean
   detectedType?: boolean
   categoryId?: boolean
   createdAt?: boolean
@@ -613,6 +731,8 @@ export type SearchLogSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Ext
   id?: boolean
   userId?: boolean
   query?: boolean
+  normalizedQuery?: boolean
+  resultsCount?: boolean
   detectedType?: boolean
   categoryId?: boolean
   createdAt?: boolean
@@ -624,12 +744,14 @@ export type SearchLogSelectScalar = {
   id?: boolean
   userId?: boolean
   query?: boolean
+  normalizedQuery?: boolean
+  resultsCount?: boolean
   detectedType?: boolean
   categoryId?: boolean
   createdAt?: boolean
 }
 
-export type SearchLogOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "query" | "detectedType" | "categoryId" | "createdAt", ExtArgs["result"]["searchLog"]>
+export type SearchLogOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "query" | "normalizedQuery" | "resultsCount" | "detectedType" | "categoryId" | "createdAt", ExtArgs["result"]["searchLog"]>
 export type SearchLogInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.SearchLog$userArgs<ExtArgs>
   category?: boolean | Prisma.SearchLog$categoryArgs<ExtArgs>
@@ -653,6 +775,8 @@ export type $SearchLogPayload<ExtArgs extends runtime.Types.Extensions.InternalA
     id: string
     userId: string | null
     query: string
+    normalizedQuery: string | null
+    resultsCount: number
     detectedType: string
     categoryId: string | null
     createdAt: Date
@@ -1084,6 +1208,8 @@ export interface SearchLogFieldRefs {
   readonly id: Prisma.FieldRef<"SearchLog", 'String'>
   readonly userId: Prisma.FieldRef<"SearchLog", 'String'>
   readonly query: Prisma.FieldRef<"SearchLog", 'String'>
+  readonly normalizedQuery: Prisma.FieldRef<"SearchLog", 'String'>
+  readonly resultsCount: Prisma.FieldRef<"SearchLog", 'Int'>
   readonly detectedType: Prisma.FieldRef<"SearchLog", 'String'>
   readonly categoryId: Prisma.FieldRef<"SearchLog", 'String'>
   readonly createdAt: Prisma.FieldRef<"SearchLog", 'DateTime'>

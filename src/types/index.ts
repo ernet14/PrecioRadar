@@ -7,6 +7,7 @@ export type {
 } from "@/types/common";
 export type { Alert, AlertType, NotificationChannel } from "@/types/alert";
 export type {
+  OfferPriceBreakdown,
   PriceHistory,
   Product,
   ProductOffer,
@@ -18,5 +19,6 @@ export type {
   SearchResult,
   SearchResultItem,
   SearchResultStatus,
+  SearchScope,
 } from "@/types/search";
 export type { Store } from "@/types/store";

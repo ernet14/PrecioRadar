@@ -79,35 +79,74 @@ export async function discoverWeb(query: string, seed?: ProviderProduct) {
 
 // Reusar capturas recientes, aun si hoy un proveedor tarda en responder.
 // Mantener el slug persistido, el timestamp original y nunca crear historia al leer.
-export async function recentOffers(query: string, now: Date): Promise<ProviderProduct[]> {
+export async function recentOffers(
+  query: string,
+  now: Date,
+  opts?: { maxAgeHours?: number; ean?: string | null },
+): Promise<ProviderProduct[]> {
   const prisma = getPrismaClient();
+  const maxAgeMs = (opts?.maxAgeHours ?? 24) * 3_600_000;
+  const ean = opts?.ean ?? null;
   const tokens = [...new Set(normalizeProductName(query).replace(/\b(rtx|gtx|rx)(\d{4})/g, "$1 $2")
     .split(" ").filter(t => t.length >= 2))].slice(0, 8);
-  if (!prisma || !tokens.length) return [];
+  if (!prisma || (!tokens.length && !ean)) return [];
   try {
     const rows = await prisma.productOffer.findMany({
       where: {
         isDemo: false, currency: "ARS", available: true, price: { gt: 0 }, externalId: { not: null },
-        lastCheckedAt: { gte: new Date(now.getTime() - 86_400_000), lte: now },
+        lastCheckedAt: { gte: new Date(now.getTime() - maxAgeMs), lte: now },
         store: { isDemo: false, active: true, deletedAt: null, slug: { in: [...providerByStoreSlug.keys()] } },
         product: { isDemo: false, deletedAt: null },
-        AND: tokens.map(token => ({ OR: [
-          { product: { normalizedName: { contains: token } } }, { title: { contains: token, mode: "insensitive" } },
-        ] })),
+        ...(ean
+          ? { OR: [{ ean }, { product: { ean } }, { product: { slug: `ean-${ean}` } }] }
+          : {
+              AND: tokens.map(token => ({ OR: [
+                { product: { normalizedName: { contains: token } } }, { title: { contains: token, mode: "insensitive" } },
+              ] })),
+            }),
       },
       select: {
         title: true, externalId: true, lastCheckedAt: true, price: true, condition: true, productUrl: true,
+        imageUrl: true, listPrice: true, cashPrice: true, transferPrice: true,
+        installmentsCount: true, installmentAmount: true, installmentsInterestFree: true,
+        totalFinancedPrice: true, shippingCost: true, freeShipping: true,
+        ean: true, sku: true, matchConfidence: true, priceVerified: true,
         store: { select: { slug: true, name: true } },
         product: { select: { slug: true, normalizedName: true, name: true, brand: true, model: true,
-          imageUrl: true, category: { select: { slug: true } } } },
+          ean: true, imageUrl: true, category: { select: { slug: true } } } },
       },
-      orderBy: { lastCheckedAt: "desc" }, take: 35,
+      orderBy: { lastCheckedAt: "desc" }, take: 50,
     });
+    const toNum = (v: unknown) => (v === null || v === undefined ? null : Number(v));
     return rows.map(row => ({
-      ...row.product, externalId: row.externalId!, storeName: row.store.name, storeSlug: row.store.slug,
-      provider: row.store.slug, categorySlug: row.product.category.slug, title: row.title,
-      productUrl: row.productUrl, price: Number(row.price), condition: row.condition,
-      available: true, currency: "ARS", lastCheckedAt: row.lastCheckedAt!, isDemo: false,
+      ...row.product,
+      externalId: row.externalId!,
+      storeName: row.store.name,
+      storeSlug: row.store.slug,
+      provider: row.store.slug,
+      categorySlug: row.product.category.slug,
+      title: row.title,
+      imageUrl: row.imageUrl ?? row.product.imageUrl,
+      productUrl: row.productUrl,
+      price: Number(row.price),
+      listPrice: toNum(row.listPrice),
+      cashPrice: toNum(row.cashPrice),
+      transferPrice: toNum(row.transferPrice),
+      installmentsCount: row.installmentsCount ?? null,
+      installmentAmount: toNum(row.installmentAmount),
+      installmentsInterestFree: row.installmentsInterestFree ?? null,
+      totalFinancedPrice: toNum(row.totalFinancedPrice),
+      shippingCost: toNum(row.shippingCost),
+      freeShipping: row.freeShipping ?? null,
+      ean: row.ean ?? row.product.ean ?? null,
+      sku: row.sku ?? null,
+      matchConfidence: row.matchConfidence ?? 100,
+      priceVerified: row.priceVerified ?? true,
+      condition: row.condition,
+      available: true,
+      currency: "ARS",
+      lastCheckedAt: row.lastCheckedAt!,
+      isDemo: false,
     }));
   } catch {
     logger.warn("No se pudo leer el catálogo reciente.");

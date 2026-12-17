@@ -112,10 +112,16 @@ model Product {
   slug            String           @unique
   brand           String?
   model           String?
+  ean             String?
+  mpn             String?
+  variantKey      String?
   categoryId      String           @db.Uuid
   imageUrl        String?
   isDemo          Boolean          @default(false)
   normalizedName  String
+  searchHits      Int              @default(0)
+  lastSearchedAt  DateTime?
+  nextDiscoveryAt DateTime?
   // Descripción SEO autogenerada por IA (Etapa 17). Cacheada; se regenera si
   // queda vieja. aiDescriptionAt marca cuándo se generó.
   aiDescription   String?
@@ -139,6 +145,9 @@ model Product {
   @@index([categoryId])
   @@index([isDemo])
   @@index([normalizedName])
+  @@index([ean])
+  @@index([searchHits])
+  @@index([nextDiscoveryAt])
 }
 
 model ProductOffer {
@@ -147,15 +156,30 @@ model ProductOffer {
   storeId        String           @db.Uuid
   externalId     String?
   title          String
-  price          Decimal          @db.Decimal(14, 2)
-  currency       String           @default("ARS")
-  productUrl     String
-  affiliateUrl   String?
-  imageUrl       String?
-  available      Boolean          @default(true)
-  condition      ProductCondition @default(UNKNOWN)
-  isDemo         Boolean          @default(false)
-  lastCheckedAt  DateTime?
+  price                    Decimal          @db.Decimal(14, 2)
+  listPrice                Decimal?         @db.Decimal(14, 2)
+  cashPrice                Decimal?         @db.Decimal(14, 2)
+  transferPrice            Decimal?         @db.Decimal(14, 2)
+  installmentsCount        Int?
+  installmentAmount        Decimal?         @db.Decimal(14, 2)
+  installmentsInterestFree Boolean?
+  totalFinancedPrice       Decimal?         @db.Decimal(14, 2)
+  shippingCost             Decimal?         @db.Decimal(14, 2)
+  freeShipping             Boolean?
+  ean                      String?
+  sku                      String?
+  matchConfidence          Int              @default(100)
+  priceVerified            Boolean          @default(true)
+  currency                 String           @default("ARS")
+  productUrl               String
+  affiliateUrl             String?
+  imageUrl                 String?
+  available                Boolean          @default(true)
+  condition                ProductCondition @default(UNKNOWN)
+  isDemo                   Boolean          @default(false)
+  lastCheckedAt            DateTime?
+  lastError                String?
+  consecutiveFailures      Int              @default(0)
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
@@ -171,6 +195,8 @@ model ProductOffer {
   @@index([storeId])
   @@index([available])
   @@index([isDemo])
+  @@index([ean])
+  @@index([available, lastCheckedAt])
   @@index([productId, storeId, available])
 }
 
@@ -371,19 +397,23 @@ model AffiliateLink {
 }
 
 model SearchLog {
-  id           String    @id @default(uuid()) @db.Uuid
-  userId       String?   @db.Uuid
-  query        String
-  detectedType String
-  categoryId   String?   @db.Uuid
-  createdAt    DateTime  @default(now())
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String?   @db.Uuid
+  query           String
+  normalizedQuery String?
+  resultsCount    Int       @default(0)
+  detectedType    String
+  categoryId      String?   @db.Uuid
+  createdAt       DateTime  @default(now())
 
-  user         User?     @relation(fields: [userId], references: [id])
-  category     Category? @relation(fields: [categoryId], references: [id])
+  user            User?     @relation(fields: [userId], references: [id])
+  category        Category? @relation(fields: [categoryId], references: [id])
 
   @@index([userId])
   @@index([categoryId])
   @@index([query])
+  @@index([normalizedQuery, createdAt])
+  @@index([resultsCount, createdAt])
   @@index([createdAt])
 }
 
@@ -644,4 +674,57 @@ model ApiKey {
   updatedAt  DateTime  @updatedAt
 
   @@index([active])
+}
+
+// Sinónimos y alias de búsqueda (aprendidos o curados). Sin PII ni parámetros.
+model SearchSynonym {
+  id            String   @id @default(uuid()) @db.Uuid
+  term          String   @unique
+  canonicalTerm String
+  hits          Int      @default(1)
+  source        String   @default("learned") // "learned" | "manual"
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([active, hits])
+  @@index([canonicalTerm])
+}
+
+// Dominios externos frecuentes detectados vía búsqueda web (host + términos
+// públicos normalizados, nunca URLs privadas ni PII).
+model DiscoveredMerchant {
+  id            String   @id @default(uuid()) @db.Uuid
+  host          String   @unique
+  seenCount     Int      @default(1)
+  sampleQueries String[] @default([])
+  status        String   @default("candidate") // "candidate" | "integrated" | "blocked" | "ignored"
+  lastSeenAt    DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([status, seenCount])
+}
+
+// Cola persistente de descubrimiento y actualización automática con prioridades,
+// reintentos, backoff y recuperación de locks vencidos.
+model DiscoveryJob {
+  id           String    @id @default(uuid()) @db.Uuid
+  jobType      String    // "search_query" | "enrich_single_store" | "retry_zero_results" | "catalog_crawl" | "recover_store"
+  dedupeKey    String    @unique
+  payload      Json
+  providerSlug String?
+  priority     Int       @default(50)
+  status       String    @default("pending") // "pending" | "running" | "done" | "failed" | "dead"
+  attempts     Int       @default(0)
+  maxAttempts  Int       @default(3)
+  runAfter     DateTime  @default(now())
+  lockedAt     DateTime?
+  lockedBy     String?
+  lastError    String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([status, runAfter, priority])
+  @@index([providerSlug, status, runAfter])
 }

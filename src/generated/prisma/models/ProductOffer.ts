@@ -28,10 +28,28 @@ export type AggregateProductOffer = {
 
 export type ProductOfferAvgAggregateOutputType = {
   price: runtime.Decimal | null
+  listPrice: runtime.Decimal | null
+  cashPrice: runtime.Decimal | null
+  transferPrice: runtime.Decimal | null
+  installmentsCount: number | null
+  installmentAmount: runtime.Decimal | null
+  totalFinancedPrice: runtime.Decimal | null
+  shippingCost: runtime.Decimal | null
+  matchConfidence: number | null
+  consecutiveFailures: number | null
 }
 
 export type ProductOfferSumAggregateOutputType = {
   price: runtime.Decimal | null
+  listPrice: runtime.Decimal | null
+  cashPrice: runtime.Decimal | null
+  transferPrice: runtime.Decimal | null
+  installmentsCount: number | null
+  installmentAmount: runtime.Decimal | null
+  totalFinancedPrice: runtime.Decimal | null
+  shippingCost: runtime.Decimal | null
+  matchConfidence: number | null
+  consecutiveFailures: number | null
 }
 
 export type ProductOfferMinAggregateOutputType = {
@@ -41,6 +59,19 @@ export type ProductOfferMinAggregateOutputType = {
   externalId: string | null
   title: string | null
   price: runtime.Decimal | null
+  listPrice: runtime.Decimal | null
+  cashPrice: runtime.Decimal | null
+  transferPrice: runtime.Decimal | null
+  installmentsCount: number | null
+  installmentAmount: runtime.Decimal | null
+  installmentsInterestFree: boolean | null
+  totalFinancedPrice: runtime.Decimal | null
+  shippingCost: runtime.Decimal | null
+  freeShipping: boolean | null
+  ean: string | null
+  sku: string | null
+  matchConfidence: number | null
+  priceVerified: boolean | null
   currency: string | null
   productUrl: string | null
   affiliateUrl: string | null
@@ -49,6 +80,8 @@ export type ProductOfferMinAggregateOutputType = {
   condition: $Enums.ProductCondition | null
   isDemo: boolean | null
   lastCheckedAt: Date | null
+  lastError: string | null
+  consecutiveFailures: number | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -60,6 +93,19 @@ export type ProductOfferMaxAggregateOutputType = {
   externalId: string | null
   title: string | null
   price: runtime.Decimal | null
+  listPrice: runtime.Decimal | null
+  cashPrice: runtime.Decimal | null
+  transferPrice: runtime.Decimal | null
+  installmentsCount: number | null
+  installmentAmount: runtime.Decimal | null
+  installmentsInterestFree: boolean | null
+  totalFinancedPrice: runtime.Decimal | null
+  shippingCost: runtime.Decimal | null
+  freeShipping: boolean | null
+  ean: string | null
+  sku: string | null
+  matchConfidence: number | null
+  priceVerified: boolean | null
   currency: string | null
   productUrl: string | null
   affiliateUrl: string | null
@@ -68,6 +114,8 @@ export type ProductOfferMaxAggregateOutputType = {
   condition: $Enums.ProductCondition | null
   isDemo: boolean | null
   lastCheckedAt: Date | null
+  lastError: string | null
+  consecutiveFailures: number | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -79,6 +127,19 @@ export type ProductOfferCountAggregateOutputType = {
   externalId: number
   title: number
   price: number
+  listPrice: number
+  cashPrice: number
+  transferPrice: number
+  installmentsCount: number
+  installmentAmount: number
+  installmentsInterestFree: number
+  totalFinancedPrice: number
+  shippingCost: number
+  freeShipping: number
+  ean: number
+  sku: number
+  matchConfidence: number
+  priceVerified: number
   currency: number
   productUrl: number
   affiliateUrl: number
@@ -87,6 +148,8 @@ export type ProductOfferCountAggregateOutputType = {
   condition: number
   isDemo: number
   lastCheckedAt: number
+  lastError: number
+  consecutiveFailures: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -95,10 +158,28 @@ export type ProductOfferCountAggregateOutputType = {
 
 export type ProductOfferAvgAggregateInputType = {
   price?: true
+  listPrice?: true
+  cashPrice?: true
+  transferPrice?: true
+  installmentsCount?: true
+  installmentAmount?: true
+  totalFinancedPrice?: true
+  shippingCost?: true
+  matchConfidence?: true
+  consecutiveFailures?: true
 }
 
 export type ProductOfferSumAggregateInputType = {
   price?: true
+  listPrice?: true
+  cashPrice?: true
+  transferPrice?: true
+  installmentsCount?: true
+  installmentAmount?: true
+  totalFinancedPrice?: true
+  shippingCost?: true
+  matchConfidence?: true
+  consecutiveFailures?: true
 }
 
 export type ProductOfferMinAggregateInputType = {
@@ -108,6 +189,19 @@ export type ProductOfferMinAggregateInputType = {
   externalId?: true
   title?: true
   price?: true
+  listPrice?: true
+  cashPrice?: true
+  transferPrice?: true
+  installmentsCount?: true
+  installmentAmount?: true
+  installmentsInterestFree?: true
+  totalFinancedPrice?: true
+  shippingCost?: true
+  freeShipping?: true
+  ean?: true
+  sku?: true
+  matchConfidence?: true
+  priceVerified?: true
   currency?: true
   productUrl?: true
   affiliateUrl?: true
@@ -116,6 +210,8 @@ export type ProductOfferMinAggregateInputType = {
   condition?: true
   isDemo?: true
   lastCheckedAt?: true
+  lastError?: true
+  consecutiveFailures?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -127,6 +223,19 @@ export type ProductOfferMaxAggregateInputType = {
   externalId?: true
   title?: true
   price?: true
+  listPrice?: true
+  cashPrice?: true
+  transferPrice?: true
+  installmentsCount?: true
+  installmentAmount?: true
+  installmentsInterestFree?: true
+  totalFinancedPrice?: true
+  shippingCost?: true
+  freeShipping?: true
+  ean?: true
+  sku?: true
+  matchConfidence?: true
+  priceVerified?: true
   currency?: true
   productUrl?: true
   affiliateUrl?: true
@@ -135,6 +244,8 @@ export type ProductOfferMaxAggregateInputType = {
   condition?: true
   isDemo?: true
   lastCheckedAt?: true
+  lastError?: true
+  consecutiveFailures?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -146,6 +257,19 @@ export type ProductOfferCountAggregateInputType = {
   externalId?: true
   title?: true
   price?: true
+  listPrice?: true
+  cashPrice?: true
+  transferPrice?: true
+  installmentsCount?: true
+  installmentAmount?: true
+  installmentsInterestFree?: true
+  totalFinancedPrice?: true
+  shippingCost?: true
+  freeShipping?: true
+  ean?: true
+  sku?: true
+  matchConfidence?: true
+  priceVerified?: true
   currency?: true
   productUrl?: true
   affiliateUrl?: true
@@ -154,6 +278,8 @@ export type ProductOfferCountAggregateInputType = {
   condition?: true
   isDemo?: true
   lastCheckedAt?: true
+  lastError?: true
+  consecutiveFailures?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -252,6 +378,19 @@ export type ProductOfferGroupByOutputType = {
   externalId: string | null
   title: string
   price: runtime.Decimal
+  listPrice: runtime.Decimal | null
+  cashPrice: runtime.Decimal | null
+  transferPrice: runtime.Decimal | null
+  installmentsCount: number | null
+  installmentAmount: runtime.Decimal | null
+  installmentsInterestFree: boolean | null
+  totalFinancedPrice: runtime.Decimal | null
+  shippingCost: runtime.Decimal | null
+  freeShipping: boolean | null
+  ean: string | null
+  sku: string | null
+  matchConfidence: number
+  priceVerified: boolean
   currency: string
   productUrl: string
   affiliateUrl: string | null
@@ -260,6 +399,8 @@ export type ProductOfferGroupByOutputType = {
   condition: $Enums.ProductCondition
   isDemo: boolean
   lastCheckedAt: Date | null
+  lastError: string | null
+  consecutiveFailures: number
   createdAt: Date
   updatedAt: Date
   _count: ProductOfferCountAggregateOutputType | null
@@ -294,6 +435,19 @@ export type ProductOfferWhereInput = {
   externalId?: Prisma.StringNullableFilter<"ProductOffer"> | string | null
   title?: Prisma.StringFilter<"ProductOffer"> | string
   price?: Prisma.DecimalFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.IntNullableFilter<"ProductOffer"> | number | null
+  installmentAmount?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.BoolNullableFilter<"ProductOffer"> | boolean | null
+  totalFinancedPrice?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.BoolNullableFilter<"ProductOffer"> | boolean | null
+  ean?: Prisma.StringNullableFilter<"ProductOffer"> | string | null
+  sku?: Prisma.StringNullableFilter<"ProductOffer"> | string | null
+  matchConfidence?: Prisma.IntFilter<"ProductOffer"> | number
+  priceVerified?: Prisma.BoolFilter<"ProductOffer"> | boolean
   currency?: Prisma.StringFilter<"ProductOffer"> | string
   productUrl?: Prisma.StringFilter<"ProductOffer"> | string
   affiliateUrl?: Prisma.StringNullableFilter<"ProductOffer"> | string | null
@@ -302,6 +456,8 @@ export type ProductOfferWhereInput = {
   condition?: Prisma.EnumProductConditionFilter<"ProductOffer"> | $Enums.ProductCondition
   isDemo?: Prisma.BoolFilter<"ProductOffer"> | boolean
   lastCheckedAt?: Prisma.DateTimeNullableFilter<"ProductOffer"> | Date | string | null
+  lastError?: Prisma.StringNullableFilter<"ProductOffer"> | string | null
+  consecutiveFailures?: Prisma.IntFilter<"ProductOffer"> | number
   createdAt?: Prisma.DateTimeFilter<"ProductOffer"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"ProductOffer"> | Date | string
   product?: Prisma.XOR<Prisma.ProductScalarRelationFilter, Prisma.ProductWhereInput>
@@ -319,6 +475,19 @@ export type ProductOfferOrderByWithRelationInput = {
   externalId?: Prisma.SortOrderInput | Prisma.SortOrder
   title?: Prisma.SortOrder
   price?: Prisma.SortOrder
+  listPrice?: Prisma.SortOrderInput | Prisma.SortOrder
+  cashPrice?: Prisma.SortOrderInput | Prisma.SortOrder
+  transferPrice?: Prisma.SortOrderInput | Prisma.SortOrder
+  installmentsCount?: Prisma.SortOrderInput | Prisma.SortOrder
+  installmentAmount?: Prisma.SortOrderInput | Prisma.SortOrder
+  installmentsInterestFree?: Prisma.SortOrderInput | Prisma.SortOrder
+  totalFinancedPrice?: Prisma.SortOrderInput | Prisma.SortOrder
+  shippingCost?: Prisma.SortOrderInput | Prisma.SortOrder
+  freeShipping?: Prisma.SortOrderInput | Prisma.SortOrder
+  ean?: Prisma.SortOrderInput | Prisma.SortOrder
+  sku?: Prisma.SortOrderInput | Prisma.SortOrder
+  matchConfidence?: Prisma.SortOrder
+  priceVerified?: Prisma.SortOrder
   currency?: Prisma.SortOrder
   productUrl?: Prisma.SortOrder
   affiliateUrl?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -327,6 +496,8 @@ export type ProductOfferOrderByWithRelationInput = {
   condition?: Prisma.SortOrder
   isDemo?: Prisma.SortOrder
   lastCheckedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  lastError?: Prisma.SortOrderInput | Prisma.SortOrder
+  consecutiveFailures?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   product?: Prisma.ProductOrderByWithRelationInput
@@ -348,6 +519,19 @@ export type ProductOfferWhereUniqueInput = Prisma.AtLeast<{
   externalId?: Prisma.StringNullableFilter<"ProductOffer"> | string | null
   title?: Prisma.StringFilter<"ProductOffer"> | string
   price?: Prisma.DecimalFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.IntNullableFilter<"ProductOffer"> | number | null
+  installmentAmount?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.BoolNullableFilter<"ProductOffer"> | boolean | null
+  totalFinancedPrice?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.BoolNullableFilter<"ProductOffer"> | boolean | null
+  ean?: Prisma.StringNullableFilter<"ProductOffer"> | string | null
+  sku?: Prisma.StringNullableFilter<"ProductOffer"> | string | null
+  matchConfidence?: Prisma.IntFilter<"ProductOffer"> | number
+  priceVerified?: Prisma.BoolFilter<"ProductOffer"> | boolean
   currency?: Prisma.StringFilter<"ProductOffer"> | string
   productUrl?: Prisma.StringFilter<"ProductOffer"> | string
   affiliateUrl?: Prisma.StringNullableFilter<"ProductOffer"> | string | null
@@ -356,6 +540,8 @@ export type ProductOfferWhereUniqueInput = Prisma.AtLeast<{
   condition?: Prisma.EnumProductConditionFilter<"ProductOffer"> | $Enums.ProductCondition
   isDemo?: Prisma.BoolFilter<"ProductOffer"> | boolean
   lastCheckedAt?: Prisma.DateTimeNullableFilter<"ProductOffer"> | Date | string | null
+  lastError?: Prisma.StringNullableFilter<"ProductOffer"> | string | null
+  consecutiveFailures?: Prisma.IntFilter<"ProductOffer"> | number
   createdAt?: Prisma.DateTimeFilter<"ProductOffer"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"ProductOffer"> | Date | string
   product?: Prisma.XOR<Prisma.ProductScalarRelationFilter, Prisma.ProductWhereInput>
@@ -373,6 +559,19 @@ export type ProductOfferOrderByWithAggregationInput = {
   externalId?: Prisma.SortOrderInput | Prisma.SortOrder
   title?: Prisma.SortOrder
   price?: Prisma.SortOrder
+  listPrice?: Prisma.SortOrderInput | Prisma.SortOrder
+  cashPrice?: Prisma.SortOrderInput | Prisma.SortOrder
+  transferPrice?: Prisma.SortOrderInput | Prisma.SortOrder
+  installmentsCount?: Prisma.SortOrderInput | Prisma.SortOrder
+  installmentAmount?: Prisma.SortOrderInput | Prisma.SortOrder
+  installmentsInterestFree?: Prisma.SortOrderInput | Prisma.SortOrder
+  totalFinancedPrice?: Prisma.SortOrderInput | Prisma.SortOrder
+  shippingCost?: Prisma.SortOrderInput | Prisma.SortOrder
+  freeShipping?: Prisma.SortOrderInput | Prisma.SortOrder
+  ean?: Prisma.SortOrderInput | Prisma.SortOrder
+  sku?: Prisma.SortOrderInput | Prisma.SortOrder
+  matchConfidence?: Prisma.SortOrder
+  priceVerified?: Prisma.SortOrder
   currency?: Prisma.SortOrder
   productUrl?: Prisma.SortOrder
   affiliateUrl?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -381,6 +580,8 @@ export type ProductOfferOrderByWithAggregationInput = {
   condition?: Prisma.SortOrder
   isDemo?: Prisma.SortOrder
   lastCheckedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  lastError?: Prisma.SortOrderInput | Prisma.SortOrder
+  consecutiveFailures?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.ProductOfferCountOrderByAggregateInput
@@ -400,6 +601,19 @@ export type ProductOfferScalarWhereWithAggregatesInput = {
   externalId?: Prisma.StringNullableWithAggregatesFilter<"ProductOffer"> | string | null
   title?: Prisma.StringWithAggregatesFilter<"ProductOffer"> | string
   price?: Prisma.DecimalWithAggregatesFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.DecimalNullableWithAggregatesFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.DecimalNullableWithAggregatesFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.DecimalNullableWithAggregatesFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.IntNullableWithAggregatesFilter<"ProductOffer"> | number | null
+  installmentAmount?: Prisma.DecimalNullableWithAggregatesFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.BoolNullableWithAggregatesFilter<"ProductOffer"> | boolean | null
+  totalFinancedPrice?: Prisma.DecimalNullableWithAggregatesFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.DecimalNullableWithAggregatesFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.BoolNullableWithAggregatesFilter<"ProductOffer"> | boolean | null
+  ean?: Prisma.StringNullableWithAggregatesFilter<"ProductOffer"> | string | null
+  sku?: Prisma.StringNullableWithAggregatesFilter<"ProductOffer"> | string | null
+  matchConfidence?: Prisma.IntWithAggregatesFilter<"ProductOffer"> | number
+  priceVerified?: Prisma.BoolWithAggregatesFilter<"ProductOffer"> | boolean
   currency?: Prisma.StringWithAggregatesFilter<"ProductOffer"> | string
   productUrl?: Prisma.StringWithAggregatesFilter<"ProductOffer"> | string
   affiliateUrl?: Prisma.StringNullableWithAggregatesFilter<"ProductOffer"> | string | null
@@ -408,6 +622,8 @@ export type ProductOfferScalarWhereWithAggregatesInput = {
   condition?: Prisma.EnumProductConditionWithAggregatesFilter<"ProductOffer"> | $Enums.ProductCondition
   isDemo?: Prisma.BoolWithAggregatesFilter<"ProductOffer"> | boolean
   lastCheckedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"ProductOffer"> | Date | string | null
+  lastError?: Prisma.StringNullableWithAggregatesFilter<"ProductOffer"> | string | null
+  consecutiveFailures?: Prisma.IntWithAggregatesFilter<"ProductOffer"> | number
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"ProductOffer"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"ProductOffer"> | Date | string
 }
@@ -417,6 +633,19 @@ export type ProductOfferCreateInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -425,6 +654,8 @@ export type ProductOfferCreateInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   product: Prisma.ProductCreateNestedOneWithoutOffersInput
@@ -442,6 +673,19 @@ export type ProductOfferUncheckedCreateInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -450,6 +694,8 @@ export type ProductOfferUncheckedCreateInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   clickTracking?: Prisma.ClickTrackingUncheckedCreateNestedManyWithoutOfferInput
@@ -463,6 +709,19 @@ export type ProductOfferUpdateInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -471,6 +730,8 @@ export type ProductOfferUpdateInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   product?: Prisma.ProductUpdateOneRequiredWithoutOffersNestedInput
@@ -488,6 +749,19 @@ export type ProductOfferUncheckedUpdateInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -496,6 +770,8 @@ export type ProductOfferUncheckedUpdateInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   clickTracking?: Prisma.ClickTrackingUncheckedUpdateManyWithoutOfferNestedInput
@@ -511,6 +787,19 @@ export type ProductOfferCreateManyInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -519,6 +808,8 @@ export type ProductOfferCreateManyInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -528,6 +819,19 @@ export type ProductOfferUpdateManyMutationInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -536,6 +840,8 @@ export type ProductOfferUpdateManyMutationInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -547,6 +853,19 @@ export type ProductOfferUncheckedUpdateManyInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -555,6 +874,8 @@ export type ProductOfferUncheckedUpdateManyInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -581,6 +902,19 @@ export type ProductOfferCountOrderByAggregateInput = {
   externalId?: Prisma.SortOrder
   title?: Prisma.SortOrder
   price?: Prisma.SortOrder
+  listPrice?: Prisma.SortOrder
+  cashPrice?: Prisma.SortOrder
+  transferPrice?: Prisma.SortOrder
+  installmentsCount?: Prisma.SortOrder
+  installmentAmount?: Prisma.SortOrder
+  installmentsInterestFree?: Prisma.SortOrder
+  totalFinancedPrice?: Prisma.SortOrder
+  shippingCost?: Prisma.SortOrder
+  freeShipping?: Prisma.SortOrder
+  ean?: Prisma.SortOrder
+  sku?: Prisma.SortOrder
+  matchConfidence?: Prisma.SortOrder
+  priceVerified?: Prisma.SortOrder
   currency?: Prisma.SortOrder
   productUrl?: Prisma.SortOrder
   affiliateUrl?: Prisma.SortOrder
@@ -589,12 +923,23 @@ export type ProductOfferCountOrderByAggregateInput = {
   condition?: Prisma.SortOrder
   isDemo?: Prisma.SortOrder
   lastCheckedAt?: Prisma.SortOrder
+  lastError?: Prisma.SortOrder
+  consecutiveFailures?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
 
 export type ProductOfferAvgOrderByAggregateInput = {
   price?: Prisma.SortOrder
+  listPrice?: Prisma.SortOrder
+  cashPrice?: Prisma.SortOrder
+  transferPrice?: Prisma.SortOrder
+  installmentsCount?: Prisma.SortOrder
+  installmentAmount?: Prisma.SortOrder
+  totalFinancedPrice?: Prisma.SortOrder
+  shippingCost?: Prisma.SortOrder
+  matchConfidence?: Prisma.SortOrder
+  consecutiveFailures?: Prisma.SortOrder
 }
 
 export type ProductOfferMaxOrderByAggregateInput = {
@@ -604,6 +949,19 @@ export type ProductOfferMaxOrderByAggregateInput = {
   externalId?: Prisma.SortOrder
   title?: Prisma.SortOrder
   price?: Prisma.SortOrder
+  listPrice?: Prisma.SortOrder
+  cashPrice?: Prisma.SortOrder
+  transferPrice?: Prisma.SortOrder
+  installmentsCount?: Prisma.SortOrder
+  installmentAmount?: Prisma.SortOrder
+  installmentsInterestFree?: Prisma.SortOrder
+  totalFinancedPrice?: Prisma.SortOrder
+  shippingCost?: Prisma.SortOrder
+  freeShipping?: Prisma.SortOrder
+  ean?: Prisma.SortOrder
+  sku?: Prisma.SortOrder
+  matchConfidence?: Prisma.SortOrder
+  priceVerified?: Prisma.SortOrder
   currency?: Prisma.SortOrder
   productUrl?: Prisma.SortOrder
   affiliateUrl?: Prisma.SortOrder
@@ -612,6 +970,8 @@ export type ProductOfferMaxOrderByAggregateInput = {
   condition?: Prisma.SortOrder
   isDemo?: Prisma.SortOrder
   lastCheckedAt?: Prisma.SortOrder
+  lastError?: Prisma.SortOrder
+  consecutiveFailures?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -623,6 +983,19 @@ export type ProductOfferMinOrderByAggregateInput = {
   externalId?: Prisma.SortOrder
   title?: Prisma.SortOrder
   price?: Prisma.SortOrder
+  listPrice?: Prisma.SortOrder
+  cashPrice?: Prisma.SortOrder
+  transferPrice?: Prisma.SortOrder
+  installmentsCount?: Prisma.SortOrder
+  installmentAmount?: Prisma.SortOrder
+  installmentsInterestFree?: Prisma.SortOrder
+  totalFinancedPrice?: Prisma.SortOrder
+  shippingCost?: Prisma.SortOrder
+  freeShipping?: Prisma.SortOrder
+  ean?: Prisma.SortOrder
+  sku?: Prisma.SortOrder
+  matchConfidence?: Prisma.SortOrder
+  priceVerified?: Prisma.SortOrder
   currency?: Prisma.SortOrder
   productUrl?: Prisma.SortOrder
   affiliateUrl?: Prisma.SortOrder
@@ -631,12 +1004,23 @@ export type ProductOfferMinOrderByAggregateInput = {
   condition?: Prisma.SortOrder
   isDemo?: Prisma.SortOrder
   lastCheckedAt?: Prisma.SortOrder
+  lastError?: Prisma.SortOrder
+  consecutiveFailures?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
 
 export type ProductOfferSumOrderByAggregateInput = {
   price?: Prisma.SortOrder
+  listPrice?: Prisma.SortOrder
+  cashPrice?: Prisma.SortOrder
+  transferPrice?: Prisma.SortOrder
+  installmentsCount?: Prisma.SortOrder
+  installmentAmount?: Prisma.SortOrder
+  totalFinancedPrice?: Prisma.SortOrder
+  shippingCost?: Prisma.SortOrder
+  matchConfidence?: Prisma.SortOrder
+  consecutiveFailures?: Prisma.SortOrder
 }
 
 export type ProductOfferNullableScalarRelationFilter = {
@@ -736,6 +1120,26 @@ export type DecimalFieldUpdateOperationsInput = {
   divide?: runtime.Decimal | runtime.DecimalJsLike | number | string
 }
 
+export type NullableDecimalFieldUpdateOperationsInput = {
+  set?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  increment?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  decrement?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  multiply?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  divide?: runtime.Decimal | runtime.DecimalJsLike | number | string
+}
+
+export type NullableIntFieldUpdateOperationsInput = {
+  set?: number | null
+  increment?: number
+  decrement?: number
+  multiply?: number
+  divide?: number
+}
+
+export type NullableBoolFieldUpdateOperationsInput = {
+  set?: boolean | null
+}
+
 export type EnumProductConditionFieldUpdateOperationsInput = {
   set?: $Enums.ProductCondition
 }
@@ -809,6 +1213,19 @@ export type ProductOfferCreateWithoutStoreInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -817,6 +1234,8 @@ export type ProductOfferCreateWithoutStoreInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   product: Prisma.ProductCreateNestedOneWithoutOffersInput
@@ -832,6 +1251,19 @@ export type ProductOfferUncheckedCreateWithoutStoreInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -840,6 +1272,8 @@ export type ProductOfferUncheckedCreateWithoutStoreInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   clickTracking?: Prisma.ClickTrackingUncheckedCreateNestedManyWithoutOfferInput
@@ -884,6 +1318,19 @@ export type ProductOfferScalarWhereInput = {
   externalId?: Prisma.StringNullableFilter<"ProductOffer"> | string | null
   title?: Prisma.StringFilter<"ProductOffer"> | string
   price?: Prisma.DecimalFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.IntNullableFilter<"ProductOffer"> | number | null
+  installmentAmount?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.BoolNullableFilter<"ProductOffer"> | boolean | null
+  totalFinancedPrice?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.DecimalNullableFilter<"ProductOffer"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.BoolNullableFilter<"ProductOffer"> | boolean | null
+  ean?: Prisma.StringNullableFilter<"ProductOffer"> | string | null
+  sku?: Prisma.StringNullableFilter<"ProductOffer"> | string | null
+  matchConfidence?: Prisma.IntFilter<"ProductOffer"> | number
+  priceVerified?: Prisma.BoolFilter<"ProductOffer"> | boolean
   currency?: Prisma.StringFilter<"ProductOffer"> | string
   productUrl?: Prisma.StringFilter<"ProductOffer"> | string
   affiliateUrl?: Prisma.StringNullableFilter<"ProductOffer"> | string | null
@@ -892,6 +1339,8 @@ export type ProductOfferScalarWhereInput = {
   condition?: Prisma.EnumProductConditionFilter<"ProductOffer"> | $Enums.ProductCondition
   isDemo?: Prisma.BoolFilter<"ProductOffer"> | boolean
   lastCheckedAt?: Prisma.DateTimeNullableFilter<"ProductOffer"> | Date | string | null
+  lastError?: Prisma.StringNullableFilter<"ProductOffer"> | string | null
+  consecutiveFailures?: Prisma.IntFilter<"ProductOffer"> | number
   createdAt?: Prisma.DateTimeFilter<"ProductOffer"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"ProductOffer"> | Date | string
 }
@@ -901,6 +1350,19 @@ export type ProductOfferCreateWithoutProductInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -909,6 +1371,8 @@ export type ProductOfferCreateWithoutProductInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   store: Prisma.StoreCreateNestedOneWithoutOffersInput
@@ -924,6 +1388,19 @@ export type ProductOfferUncheckedCreateWithoutProductInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -932,6 +1409,8 @@ export type ProductOfferUncheckedCreateWithoutProductInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   clickTracking?: Prisma.ClickTrackingUncheckedCreateNestedManyWithoutOfferInput
@@ -971,6 +1450,19 @@ export type ProductOfferCreateWithoutPriceHistoryInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -979,6 +1471,8 @@ export type ProductOfferCreateWithoutPriceHistoryInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   product: Prisma.ProductCreateNestedOneWithoutOffersInput
@@ -995,6 +1489,19 @@ export type ProductOfferUncheckedCreateWithoutPriceHistoryInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -1003,6 +1510,8 @@ export type ProductOfferUncheckedCreateWithoutPriceHistoryInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   clickTracking?: Prisma.ClickTrackingUncheckedCreateNestedManyWithoutOfferInput
@@ -1031,6 +1540,19 @@ export type ProductOfferUpdateWithoutPriceHistoryInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1039,6 +1561,8 @@ export type ProductOfferUpdateWithoutPriceHistoryInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   product?: Prisma.ProductUpdateOneRequiredWithoutOffersNestedInput
@@ -1055,6 +1579,19 @@ export type ProductOfferUncheckedUpdateWithoutPriceHistoryInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1063,6 +1600,8 @@ export type ProductOfferUncheckedUpdateWithoutPriceHistoryInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   clickTracking?: Prisma.ClickTrackingUncheckedUpdateManyWithoutOfferNestedInput
@@ -1075,6 +1614,19 @@ export type ProductOfferCreateWithoutTrackedProductsInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -1083,6 +1635,8 @@ export type ProductOfferCreateWithoutTrackedProductsInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   product: Prisma.ProductCreateNestedOneWithoutOffersInput
@@ -1099,6 +1653,19 @@ export type ProductOfferUncheckedCreateWithoutTrackedProductsInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -1107,6 +1674,8 @@ export type ProductOfferUncheckedCreateWithoutTrackedProductsInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   clickTracking?: Prisma.ClickTrackingUncheckedCreateNestedManyWithoutOfferInput
@@ -1135,6 +1704,19 @@ export type ProductOfferUpdateWithoutTrackedProductsInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1143,6 +1725,8 @@ export type ProductOfferUpdateWithoutTrackedProductsInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   product?: Prisma.ProductUpdateOneRequiredWithoutOffersNestedInput
@@ -1159,6 +1743,19 @@ export type ProductOfferUncheckedUpdateWithoutTrackedProductsInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1167,6 +1764,8 @@ export type ProductOfferUncheckedUpdateWithoutTrackedProductsInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   clickTracking?: Prisma.ClickTrackingUncheckedUpdateManyWithoutOfferNestedInput
@@ -1179,6 +1778,19 @@ export type ProductOfferCreateWithoutClickTrackingInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -1187,6 +1799,8 @@ export type ProductOfferCreateWithoutClickTrackingInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   product: Prisma.ProductCreateNestedOneWithoutOffersInput
@@ -1203,6 +1817,19 @@ export type ProductOfferUncheckedCreateWithoutClickTrackingInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -1211,6 +1838,8 @@ export type ProductOfferUncheckedCreateWithoutClickTrackingInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   priceHistory?: Prisma.PriceHistoryUncheckedCreateNestedManyWithoutOfferInput
@@ -1239,6 +1868,19 @@ export type ProductOfferUpdateWithoutClickTrackingInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1247,6 +1889,8 @@ export type ProductOfferUpdateWithoutClickTrackingInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   product?: Prisma.ProductUpdateOneRequiredWithoutOffersNestedInput
@@ -1263,6 +1907,19 @@ export type ProductOfferUncheckedUpdateWithoutClickTrackingInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1271,6 +1928,8 @@ export type ProductOfferUncheckedUpdateWithoutClickTrackingInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   priceHistory?: Prisma.PriceHistoryUncheckedUpdateManyWithoutOfferNestedInput
@@ -1283,6 +1942,19 @@ export type ProductOfferCreateWithoutProductReportsInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -1291,6 +1963,8 @@ export type ProductOfferCreateWithoutProductReportsInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   product: Prisma.ProductCreateNestedOneWithoutOffersInput
@@ -1307,6 +1981,19 @@ export type ProductOfferUncheckedCreateWithoutProductReportsInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -1315,6 +2002,8 @@ export type ProductOfferUncheckedCreateWithoutProductReportsInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   clickTracking?: Prisma.ClickTrackingUncheckedCreateNestedManyWithoutOfferInput
@@ -1343,6 +2032,19 @@ export type ProductOfferUpdateWithoutProductReportsInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1351,6 +2053,8 @@ export type ProductOfferUpdateWithoutProductReportsInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   product?: Prisma.ProductUpdateOneRequiredWithoutOffersNestedInput
@@ -1367,6 +2071,19 @@ export type ProductOfferUncheckedUpdateWithoutProductReportsInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1375,6 +2092,8 @@ export type ProductOfferUncheckedUpdateWithoutProductReportsInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   clickTracking?: Prisma.ClickTrackingUncheckedUpdateManyWithoutOfferNestedInput
@@ -1388,6 +2107,19 @@ export type ProductOfferCreateManyStoreInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -1396,6 +2128,8 @@ export type ProductOfferCreateManyStoreInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -1405,6 +2139,19 @@ export type ProductOfferUpdateWithoutStoreInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1413,6 +2160,8 @@ export type ProductOfferUpdateWithoutStoreInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   product?: Prisma.ProductUpdateOneRequiredWithoutOffersNestedInput
@@ -1428,6 +2177,19 @@ export type ProductOfferUncheckedUpdateWithoutStoreInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1436,6 +2198,8 @@ export type ProductOfferUncheckedUpdateWithoutStoreInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   clickTracking?: Prisma.ClickTrackingUncheckedUpdateManyWithoutOfferNestedInput
@@ -1450,6 +2214,19 @@ export type ProductOfferUncheckedUpdateManyWithoutStoreInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1458,6 +2235,8 @@ export type ProductOfferUncheckedUpdateManyWithoutStoreInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1468,6 +2247,19 @@ export type ProductOfferCreateManyProductInput = {
   externalId?: string | null
   title: string
   price: runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: number | null
+  installmentAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: boolean | null
+  totalFinancedPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: boolean | null
+  ean?: string | null
+  sku?: string | null
+  matchConfidence?: number
+  priceVerified?: boolean
   currency?: string
   productUrl: string
   affiliateUrl?: string | null
@@ -1476,6 +2268,8 @@ export type ProductOfferCreateManyProductInput = {
   condition?: $Enums.ProductCondition
   isDemo?: boolean
   lastCheckedAt?: Date | string | null
+  lastError?: string | null
+  consecutiveFailures?: number
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -1485,6 +2279,19 @@ export type ProductOfferUpdateWithoutProductInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1493,6 +2300,8 @@ export type ProductOfferUpdateWithoutProductInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   store?: Prisma.StoreUpdateOneRequiredWithoutOffersNestedInput
@@ -1508,6 +2317,19 @@ export type ProductOfferUncheckedUpdateWithoutProductInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1516,6 +2338,8 @@ export type ProductOfferUncheckedUpdateWithoutProductInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   clickTracking?: Prisma.ClickTrackingUncheckedUpdateManyWithoutOfferNestedInput
@@ -1530,6 +2354,19 @@ export type ProductOfferUncheckedUpdateManyWithoutProductInput = {
   externalId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   title?: Prisma.StringFieldUpdateOperationsInput | string
   price?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  listPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  cashPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  transferPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsCount?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  installmentAmount?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  installmentsInterestFree?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  totalFinancedPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  shippingCost?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  freeShipping?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sku?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  matchConfidence?: Prisma.IntFieldUpdateOperationsInput | number
+  priceVerified?: Prisma.BoolFieldUpdateOperationsInput | boolean
   currency?: Prisma.StringFieldUpdateOperationsInput | string
   productUrl?: Prisma.StringFieldUpdateOperationsInput | string
   affiliateUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1538,6 +2375,8 @@ export type ProductOfferUncheckedUpdateManyWithoutProductInput = {
   condition?: Prisma.EnumProductConditionFieldUpdateOperationsInput | $Enums.ProductCondition
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastCheckedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  lastError?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  consecutiveFailures?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -1607,6 +2446,19 @@ export type ProductOfferSelect<ExtArgs extends runtime.Types.Extensions.Internal
   externalId?: boolean
   title?: boolean
   price?: boolean
+  listPrice?: boolean
+  cashPrice?: boolean
+  transferPrice?: boolean
+  installmentsCount?: boolean
+  installmentAmount?: boolean
+  installmentsInterestFree?: boolean
+  totalFinancedPrice?: boolean
+  shippingCost?: boolean
+  freeShipping?: boolean
+  ean?: boolean
+  sku?: boolean
+  matchConfidence?: boolean
+  priceVerified?: boolean
   currency?: boolean
   productUrl?: boolean
   affiliateUrl?: boolean
@@ -1615,6 +2467,8 @@ export type ProductOfferSelect<ExtArgs extends runtime.Types.Extensions.Internal
   condition?: boolean
   isDemo?: boolean
   lastCheckedAt?: boolean
+  lastError?: boolean
+  consecutiveFailures?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   product?: boolean | Prisma.ProductDefaultArgs<ExtArgs>
@@ -1633,6 +2487,19 @@ export type ProductOfferSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   externalId?: boolean
   title?: boolean
   price?: boolean
+  listPrice?: boolean
+  cashPrice?: boolean
+  transferPrice?: boolean
+  installmentsCount?: boolean
+  installmentAmount?: boolean
+  installmentsInterestFree?: boolean
+  totalFinancedPrice?: boolean
+  shippingCost?: boolean
+  freeShipping?: boolean
+  ean?: boolean
+  sku?: boolean
+  matchConfidence?: boolean
+  priceVerified?: boolean
   currency?: boolean
   productUrl?: boolean
   affiliateUrl?: boolean
@@ -1641,6 +2508,8 @@ export type ProductOfferSelectCreateManyAndReturn<ExtArgs extends runtime.Types.
   condition?: boolean
   isDemo?: boolean
   lastCheckedAt?: boolean
+  lastError?: boolean
+  consecutiveFailures?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   product?: boolean | Prisma.ProductDefaultArgs<ExtArgs>
@@ -1654,6 +2523,19 @@ export type ProductOfferSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   externalId?: boolean
   title?: boolean
   price?: boolean
+  listPrice?: boolean
+  cashPrice?: boolean
+  transferPrice?: boolean
+  installmentsCount?: boolean
+  installmentAmount?: boolean
+  installmentsInterestFree?: boolean
+  totalFinancedPrice?: boolean
+  shippingCost?: boolean
+  freeShipping?: boolean
+  ean?: boolean
+  sku?: boolean
+  matchConfidence?: boolean
+  priceVerified?: boolean
   currency?: boolean
   productUrl?: boolean
   affiliateUrl?: boolean
@@ -1662,6 +2544,8 @@ export type ProductOfferSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.
   condition?: boolean
   isDemo?: boolean
   lastCheckedAt?: boolean
+  lastError?: boolean
+  consecutiveFailures?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   product?: boolean | Prisma.ProductDefaultArgs<ExtArgs>
@@ -1675,6 +2559,19 @@ export type ProductOfferSelectScalar = {
   externalId?: boolean
   title?: boolean
   price?: boolean
+  listPrice?: boolean
+  cashPrice?: boolean
+  transferPrice?: boolean
+  installmentsCount?: boolean
+  installmentAmount?: boolean
+  installmentsInterestFree?: boolean
+  totalFinancedPrice?: boolean
+  shippingCost?: boolean
+  freeShipping?: boolean
+  ean?: boolean
+  sku?: boolean
+  matchConfidence?: boolean
+  priceVerified?: boolean
   currency?: boolean
   productUrl?: boolean
   affiliateUrl?: boolean
@@ -1683,11 +2580,13 @@ export type ProductOfferSelectScalar = {
   condition?: boolean
   isDemo?: boolean
   lastCheckedAt?: boolean
+  lastError?: boolean
+  consecutiveFailures?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type ProductOfferOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "productId" | "storeId" | "externalId" | "title" | "price" | "currency" | "productUrl" | "affiliateUrl" | "imageUrl" | "available" | "condition" | "isDemo" | "lastCheckedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["productOffer"]>
+export type ProductOfferOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "productId" | "storeId" | "externalId" | "title" | "price" | "listPrice" | "cashPrice" | "transferPrice" | "installmentsCount" | "installmentAmount" | "installmentsInterestFree" | "totalFinancedPrice" | "shippingCost" | "freeShipping" | "ean" | "sku" | "matchConfidence" | "priceVerified" | "currency" | "productUrl" | "affiliateUrl" | "imageUrl" | "available" | "condition" | "isDemo" | "lastCheckedAt" | "lastError" | "consecutiveFailures" | "createdAt" | "updatedAt", ExtArgs["result"]["productOffer"]>
 export type ProductOfferInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   product?: boolean | Prisma.ProductDefaultArgs<ExtArgs>
   store?: boolean | Prisma.StoreDefaultArgs<ExtArgs>
@@ -1723,6 +2622,19 @@ export type $ProductOfferPayload<ExtArgs extends runtime.Types.Extensions.Intern
     externalId: string | null
     title: string
     price: runtime.Decimal
+    listPrice: runtime.Decimal | null
+    cashPrice: runtime.Decimal | null
+    transferPrice: runtime.Decimal | null
+    installmentsCount: number | null
+    installmentAmount: runtime.Decimal | null
+    installmentsInterestFree: boolean | null
+    totalFinancedPrice: runtime.Decimal | null
+    shippingCost: runtime.Decimal | null
+    freeShipping: boolean | null
+    ean: string | null
+    sku: string | null
+    matchConfidence: number
+    priceVerified: boolean
     currency: string
     productUrl: string
     affiliateUrl: string | null
@@ -1731,6 +2643,8 @@ export type $ProductOfferPayload<ExtArgs extends runtime.Types.Extensions.Intern
     condition: $Enums.ProductCondition
     isDemo: boolean
     lastCheckedAt: Date | null
+    lastError: string | null
+    consecutiveFailures: number
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["productOffer"]>
@@ -2168,6 +3082,19 @@ export interface ProductOfferFieldRefs {
   readonly externalId: Prisma.FieldRef<"ProductOffer", 'String'>
   readonly title: Prisma.FieldRef<"ProductOffer", 'String'>
   readonly price: Prisma.FieldRef<"ProductOffer", 'Decimal'>
+  readonly listPrice: Prisma.FieldRef<"ProductOffer", 'Decimal'>
+  readonly cashPrice: Prisma.FieldRef<"ProductOffer", 'Decimal'>
+  readonly transferPrice: Prisma.FieldRef<"ProductOffer", 'Decimal'>
+  readonly installmentsCount: Prisma.FieldRef<"ProductOffer", 'Int'>
+  readonly installmentAmount: Prisma.FieldRef<"ProductOffer", 'Decimal'>
+  readonly installmentsInterestFree: Prisma.FieldRef<"ProductOffer", 'Boolean'>
+  readonly totalFinancedPrice: Prisma.FieldRef<"ProductOffer", 'Decimal'>
+  readonly shippingCost: Prisma.FieldRef<"ProductOffer", 'Decimal'>
+  readonly freeShipping: Prisma.FieldRef<"ProductOffer", 'Boolean'>
+  readonly ean: Prisma.FieldRef<"ProductOffer", 'String'>
+  readonly sku: Prisma.FieldRef<"ProductOffer", 'String'>
+  readonly matchConfidence: Prisma.FieldRef<"ProductOffer", 'Int'>
+  readonly priceVerified: Prisma.FieldRef<"ProductOffer", 'Boolean'>
   readonly currency: Prisma.FieldRef<"ProductOffer", 'String'>
   readonly productUrl: Prisma.FieldRef<"ProductOffer", 'String'>
   readonly affiliateUrl: Prisma.FieldRef<"ProductOffer", 'String'>
@@ -2176,6 +3103,8 @@ export interface ProductOfferFieldRefs {
   readonly condition: Prisma.FieldRef<"ProductOffer", 'ProductCondition'>
   readonly isDemo: Prisma.FieldRef<"ProductOffer", 'Boolean'>
   readonly lastCheckedAt: Prisma.FieldRef<"ProductOffer", 'DateTime'>
+  readonly lastError: Prisma.FieldRef<"ProductOffer", 'String'>
+  readonly consecutiveFailures: Prisma.FieldRef<"ProductOffer", 'Int'>
   readonly createdAt: Prisma.FieldRef<"ProductOffer", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"ProductOffer", 'DateTime'>
 }

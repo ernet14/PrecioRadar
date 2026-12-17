@@ -20,8 +20,18 @@ export type ProductModel = runtime.Types.Result.DefaultSelection<Prisma.$Product
 
 export type AggregateProduct = {
   _count: ProductCountAggregateOutputType | null
+  _avg: ProductAvgAggregateOutputType | null
+  _sum: ProductSumAggregateOutputType | null
   _min: ProductMinAggregateOutputType | null
   _max: ProductMaxAggregateOutputType | null
+}
+
+export type ProductAvgAggregateOutputType = {
+  searchHits: number | null
+}
+
+export type ProductSumAggregateOutputType = {
+  searchHits: number | null
 }
 
 export type ProductMinAggregateOutputType = {
@@ -30,10 +40,16 @@ export type ProductMinAggregateOutputType = {
   slug: string | null
   brand: string | null
   model: string | null
+  ean: string | null
+  mpn: string | null
+  variantKey: string | null
   categoryId: string | null
   imageUrl: string | null
   isDemo: boolean | null
   normalizedName: string | null
+  searchHits: number | null
+  lastSearchedAt: Date | null
+  nextDiscoveryAt: Date | null
   aiDescription: string | null
   aiDescriptionAt: Date | null
   deletedAt: Date | null
@@ -47,10 +63,16 @@ export type ProductMaxAggregateOutputType = {
   slug: string | null
   brand: string | null
   model: string | null
+  ean: string | null
+  mpn: string | null
+  variantKey: string | null
   categoryId: string | null
   imageUrl: string | null
   isDemo: boolean | null
   normalizedName: string | null
+  searchHits: number | null
+  lastSearchedAt: Date | null
+  nextDiscoveryAt: Date | null
   aiDescription: string | null
   aiDescriptionAt: Date | null
   deletedAt: Date | null
@@ -64,10 +86,16 @@ export type ProductCountAggregateOutputType = {
   slug: number
   brand: number
   model: number
+  ean: number
+  mpn: number
+  variantKey: number
   categoryId: number
   imageUrl: number
   isDemo: number
   normalizedName: number
+  searchHits: number
+  lastSearchedAt: number
+  nextDiscoveryAt: number
   aiDescription: number
   aiDescriptionAt: number
   deletedAt: number
@@ -77,16 +105,30 @@ export type ProductCountAggregateOutputType = {
 }
 
 
+export type ProductAvgAggregateInputType = {
+  searchHits?: true
+}
+
+export type ProductSumAggregateInputType = {
+  searchHits?: true
+}
+
 export type ProductMinAggregateInputType = {
   id?: true
   name?: true
   slug?: true
   brand?: true
   model?: true
+  ean?: true
+  mpn?: true
+  variantKey?: true
   categoryId?: true
   imageUrl?: true
   isDemo?: true
   normalizedName?: true
+  searchHits?: true
+  lastSearchedAt?: true
+  nextDiscoveryAt?: true
   aiDescription?: true
   aiDescriptionAt?: true
   deletedAt?: true
@@ -100,10 +142,16 @@ export type ProductMaxAggregateInputType = {
   slug?: true
   brand?: true
   model?: true
+  ean?: true
+  mpn?: true
+  variantKey?: true
   categoryId?: true
   imageUrl?: true
   isDemo?: true
   normalizedName?: true
+  searchHits?: true
+  lastSearchedAt?: true
+  nextDiscoveryAt?: true
   aiDescription?: true
   aiDescriptionAt?: true
   deletedAt?: true
@@ -117,10 +165,16 @@ export type ProductCountAggregateInputType = {
   slug?: true
   brand?: true
   model?: true
+  ean?: true
+  mpn?: true
+  variantKey?: true
   categoryId?: true
   imageUrl?: true
   isDemo?: true
   normalizedName?: true
+  searchHits?: true
+  lastSearchedAt?: true
+  nextDiscoveryAt?: true
   aiDescription?: true
   aiDescriptionAt?: true
   deletedAt?: true
@@ -167,6 +221,18 @@ export type ProductAggregateArgs<ExtArgs extends runtime.Types.Extensions.Intern
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
    * 
+   * Select which fields to average
+  **/
+  _avg?: ProductAvgAggregateInputType
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+   * 
+   * Select which fields to sum
+  **/
+  _sum?: ProductSumAggregateInputType
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+   * 
    * Select which fields to find the minimum value
   **/
   _min?: ProductMinAggregateInputType
@@ -197,6 +263,8 @@ export type ProductGroupByArgs<ExtArgs extends runtime.Types.Extensions.Internal
   take?: number
   skip?: number
   _count?: ProductCountAggregateInputType | true
+  _avg?: ProductAvgAggregateInputType
+  _sum?: ProductSumAggregateInputType
   _min?: ProductMinAggregateInputType
   _max?: ProductMaxAggregateInputType
 }
@@ -207,16 +275,24 @@ export type ProductGroupByOutputType = {
   slug: string
   brand: string | null
   model: string | null
+  ean: string | null
+  mpn: string | null
+  variantKey: string | null
   categoryId: string
   imageUrl: string | null
   isDemo: boolean
   normalizedName: string
+  searchHits: number
+  lastSearchedAt: Date | null
+  nextDiscoveryAt: Date | null
   aiDescription: string | null
   aiDescriptionAt: Date | null
   deletedAt: Date | null
   createdAt: Date
   updatedAt: Date
   _count: ProductCountAggregateOutputType | null
+  _avg: ProductAvgAggregateOutputType | null
+  _sum: ProductSumAggregateOutputType | null
   _min: ProductMinAggregateOutputType | null
   _max: ProductMaxAggregateOutputType | null
 }
@@ -245,10 +321,16 @@ export type ProductWhereInput = {
   slug?: Prisma.StringFilter<"Product"> | string
   brand?: Prisma.StringNullableFilter<"Product"> | string | null
   model?: Prisma.StringNullableFilter<"Product"> | string | null
+  ean?: Prisma.StringNullableFilter<"Product"> | string | null
+  mpn?: Prisma.StringNullableFilter<"Product"> | string | null
+  variantKey?: Prisma.StringNullableFilter<"Product"> | string | null
   categoryId?: Prisma.UuidFilter<"Product"> | string
   imageUrl?: Prisma.StringNullableFilter<"Product"> | string | null
   isDemo?: Prisma.BoolFilter<"Product"> | boolean
   normalizedName?: Prisma.StringFilter<"Product"> | string
+  searchHits?: Prisma.IntFilter<"Product"> | number
+  lastSearchedAt?: Prisma.DateTimeNullableFilter<"Product"> | Date | string | null
+  nextDiscoveryAt?: Prisma.DateTimeNullableFilter<"Product"> | Date | string | null
   aiDescription?: Prisma.StringNullableFilter<"Product"> | string | null
   aiDescriptionAt?: Prisma.DateTimeNullableFilter<"Product"> | Date | string | null
   deletedAt?: Prisma.DateTimeNullableFilter<"Product"> | Date | string | null
@@ -273,10 +355,16 @@ export type ProductOrderByWithRelationInput = {
   slug?: Prisma.SortOrder
   brand?: Prisma.SortOrderInput | Prisma.SortOrder
   model?: Prisma.SortOrderInput | Prisma.SortOrder
+  ean?: Prisma.SortOrderInput | Prisma.SortOrder
+  mpn?: Prisma.SortOrderInput | Prisma.SortOrder
+  variantKey?: Prisma.SortOrderInput | Prisma.SortOrder
   categoryId?: Prisma.SortOrder
   imageUrl?: Prisma.SortOrderInput | Prisma.SortOrder
   isDemo?: Prisma.SortOrder
   normalizedName?: Prisma.SortOrder
+  searchHits?: Prisma.SortOrder
+  lastSearchedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  nextDiscoveryAt?: Prisma.SortOrderInput | Prisma.SortOrder
   aiDescription?: Prisma.SortOrderInput | Prisma.SortOrder
   aiDescriptionAt?: Prisma.SortOrderInput | Prisma.SortOrder
   deletedAt?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -304,10 +392,16 @@ export type ProductWhereUniqueInput = Prisma.AtLeast<{
   name?: Prisma.StringFilter<"Product"> | string
   brand?: Prisma.StringNullableFilter<"Product"> | string | null
   model?: Prisma.StringNullableFilter<"Product"> | string | null
+  ean?: Prisma.StringNullableFilter<"Product"> | string | null
+  mpn?: Prisma.StringNullableFilter<"Product"> | string | null
+  variantKey?: Prisma.StringNullableFilter<"Product"> | string | null
   categoryId?: Prisma.UuidFilter<"Product"> | string
   imageUrl?: Prisma.StringNullableFilter<"Product"> | string | null
   isDemo?: Prisma.BoolFilter<"Product"> | boolean
   normalizedName?: Prisma.StringFilter<"Product"> | string
+  searchHits?: Prisma.IntFilter<"Product"> | number
+  lastSearchedAt?: Prisma.DateTimeNullableFilter<"Product"> | Date | string | null
+  nextDiscoveryAt?: Prisma.DateTimeNullableFilter<"Product"> | Date | string | null
   aiDescription?: Prisma.StringNullableFilter<"Product"> | string | null
   aiDescriptionAt?: Prisma.DateTimeNullableFilter<"Product"> | Date | string | null
   deletedAt?: Prisma.DateTimeNullableFilter<"Product"> | Date | string | null
@@ -332,18 +426,26 @@ export type ProductOrderByWithAggregationInput = {
   slug?: Prisma.SortOrder
   brand?: Prisma.SortOrderInput | Prisma.SortOrder
   model?: Prisma.SortOrderInput | Prisma.SortOrder
+  ean?: Prisma.SortOrderInput | Prisma.SortOrder
+  mpn?: Prisma.SortOrderInput | Prisma.SortOrder
+  variantKey?: Prisma.SortOrderInput | Prisma.SortOrder
   categoryId?: Prisma.SortOrder
   imageUrl?: Prisma.SortOrderInput | Prisma.SortOrder
   isDemo?: Prisma.SortOrder
   normalizedName?: Prisma.SortOrder
+  searchHits?: Prisma.SortOrder
+  lastSearchedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  nextDiscoveryAt?: Prisma.SortOrderInput | Prisma.SortOrder
   aiDescription?: Prisma.SortOrderInput | Prisma.SortOrder
   aiDescriptionAt?: Prisma.SortOrderInput | Prisma.SortOrder
   deletedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.ProductCountOrderByAggregateInput
+  _avg?: Prisma.ProductAvgOrderByAggregateInput
   _max?: Prisma.ProductMaxOrderByAggregateInput
   _min?: Prisma.ProductMinOrderByAggregateInput
+  _sum?: Prisma.ProductSumOrderByAggregateInput
 }
 
 export type ProductScalarWhereWithAggregatesInput = {
@@ -355,10 +457,16 @@ export type ProductScalarWhereWithAggregatesInput = {
   slug?: Prisma.StringWithAggregatesFilter<"Product"> | string
   brand?: Prisma.StringNullableWithAggregatesFilter<"Product"> | string | null
   model?: Prisma.StringNullableWithAggregatesFilter<"Product"> | string | null
+  ean?: Prisma.StringNullableWithAggregatesFilter<"Product"> | string | null
+  mpn?: Prisma.StringNullableWithAggregatesFilter<"Product"> | string | null
+  variantKey?: Prisma.StringNullableWithAggregatesFilter<"Product"> | string | null
   categoryId?: Prisma.UuidWithAggregatesFilter<"Product"> | string
   imageUrl?: Prisma.StringNullableWithAggregatesFilter<"Product"> | string | null
   isDemo?: Prisma.BoolWithAggregatesFilter<"Product"> | boolean
   normalizedName?: Prisma.StringWithAggregatesFilter<"Product"> | string
+  searchHits?: Prisma.IntWithAggregatesFilter<"Product"> | number
+  lastSearchedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Product"> | Date | string | null
+  nextDiscoveryAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Product"> | Date | string | null
   aiDescription?: Prisma.StringNullableWithAggregatesFilter<"Product"> | string | null
   aiDescriptionAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Product"> | Date | string | null
   deletedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Product"> | Date | string | null
@@ -372,9 +480,15 @@ export type ProductCreateInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -399,10 +513,16 @@ export type ProductUncheckedCreateInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   categoryId: string
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -426,9 +546,15 @@ export type ProductUpdateInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -453,10 +579,16 @@ export type ProductUncheckedUpdateInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   categoryId?: Prisma.StringFieldUpdateOperationsInput | string
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -480,10 +612,16 @@ export type ProductCreateManyInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   categoryId: string
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -497,9 +635,15 @@ export type ProductUpdateManyMutationInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -513,10 +657,16 @@ export type ProductUncheckedUpdateManyInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   categoryId?: Prisma.StringFieldUpdateOperationsInput | string
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -540,15 +690,25 @@ export type ProductCountOrderByAggregateInput = {
   slug?: Prisma.SortOrder
   brand?: Prisma.SortOrder
   model?: Prisma.SortOrder
+  ean?: Prisma.SortOrder
+  mpn?: Prisma.SortOrder
+  variantKey?: Prisma.SortOrder
   categoryId?: Prisma.SortOrder
   imageUrl?: Prisma.SortOrder
   isDemo?: Prisma.SortOrder
   normalizedName?: Prisma.SortOrder
+  searchHits?: Prisma.SortOrder
+  lastSearchedAt?: Prisma.SortOrder
+  nextDiscoveryAt?: Prisma.SortOrder
   aiDescription?: Prisma.SortOrder
   aiDescriptionAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+}
+
+export type ProductAvgOrderByAggregateInput = {
+  searchHits?: Prisma.SortOrder
 }
 
 export type ProductMaxOrderByAggregateInput = {
@@ -557,10 +717,16 @@ export type ProductMaxOrderByAggregateInput = {
   slug?: Prisma.SortOrder
   brand?: Prisma.SortOrder
   model?: Prisma.SortOrder
+  ean?: Prisma.SortOrder
+  mpn?: Prisma.SortOrder
+  variantKey?: Prisma.SortOrder
   categoryId?: Prisma.SortOrder
   imageUrl?: Prisma.SortOrder
   isDemo?: Prisma.SortOrder
   normalizedName?: Prisma.SortOrder
+  searchHits?: Prisma.SortOrder
+  lastSearchedAt?: Prisma.SortOrder
+  nextDiscoveryAt?: Prisma.SortOrder
   aiDescription?: Prisma.SortOrder
   aiDescriptionAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
@@ -574,15 +740,25 @@ export type ProductMinOrderByAggregateInput = {
   slug?: Prisma.SortOrder
   brand?: Prisma.SortOrder
   model?: Prisma.SortOrder
+  ean?: Prisma.SortOrder
+  mpn?: Prisma.SortOrder
+  variantKey?: Prisma.SortOrder
   categoryId?: Prisma.SortOrder
   imageUrl?: Prisma.SortOrder
   isDemo?: Prisma.SortOrder
   normalizedName?: Prisma.SortOrder
+  searchHits?: Prisma.SortOrder
+  lastSearchedAt?: Prisma.SortOrder
+  nextDiscoveryAt?: Prisma.SortOrder
   aiDescription?: Prisma.SortOrder
   aiDescriptionAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+}
+
+export type ProductSumOrderByAggregateInput = {
+  searchHits?: Prisma.SortOrder
 }
 
 export type ProductScalarRelationFilter = {
@@ -635,6 +811,14 @@ export type ProductUncheckedUpdateManyWithoutCategoryNestedInput = {
   update?: Prisma.ProductUpdateWithWhereUniqueWithoutCategoryInput | Prisma.ProductUpdateWithWhereUniqueWithoutCategoryInput[]
   updateMany?: Prisma.ProductUpdateManyWithWhereWithoutCategoryInput | Prisma.ProductUpdateManyWithWhereWithoutCategoryInput[]
   deleteMany?: Prisma.ProductScalarWhereInput | Prisma.ProductScalarWhereInput[]
+}
+
+export type IntFieldUpdateOperationsInput = {
+  set?: number
+  increment?: number
+  decrement?: number
+  multiply?: number
+  divide?: number
 }
 
 export type ProductCreateNestedOneWithoutOffersInput = {
@@ -789,9 +973,15 @@ export type ProductCreateWithoutCategoryInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -815,9 +1005,15 @@ export type ProductUncheckedCreateWithoutCategoryInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -870,10 +1066,16 @@ export type ProductScalarWhereInput = {
   slug?: Prisma.StringFilter<"Product"> | string
   brand?: Prisma.StringNullableFilter<"Product"> | string | null
   model?: Prisma.StringNullableFilter<"Product"> | string | null
+  ean?: Prisma.StringNullableFilter<"Product"> | string | null
+  mpn?: Prisma.StringNullableFilter<"Product"> | string | null
+  variantKey?: Prisma.StringNullableFilter<"Product"> | string | null
   categoryId?: Prisma.UuidFilter<"Product"> | string
   imageUrl?: Prisma.StringNullableFilter<"Product"> | string | null
   isDemo?: Prisma.BoolFilter<"Product"> | boolean
   normalizedName?: Prisma.StringFilter<"Product"> | string
+  searchHits?: Prisma.IntFilter<"Product"> | number
+  lastSearchedAt?: Prisma.DateTimeNullableFilter<"Product"> | Date | string | null
+  nextDiscoveryAt?: Prisma.DateTimeNullableFilter<"Product"> | Date | string | null
   aiDescription?: Prisma.StringNullableFilter<"Product"> | string | null
   aiDescriptionAt?: Prisma.DateTimeNullableFilter<"Product"> | Date | string | null
   deletedAt?: Prisma.DateTimeNullableFilter<"Product"> | Date | string | null
@@ -887,9 +1089,15 @@ export type ProductCreateWithoutOffersInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -913,10 +1121,16 @@ export type ProductUncheckedCreateWithoutOffersInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   categoryId: string
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -955,9 +1169,15 @@ export type ProductUpdateWithoutOffersInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -981,10 +1201,16 @@ export type ProductUncheckedUpdateWithoutOffersInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   categoryId?: Prisma.StringFieldUpdateOperationsInput | string
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1007,9 +1233,15 @@ export type ProductCreateWithoutPriceHistoryInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1033,10 +1265,16 @@ export type ProductUncheckedCreateWithoutPriceHistoryInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   categoryId: string
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1075,9 +1313,15 @@ export type ProductUpdateWithoutPriceHistoryInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1101,10 +1345,16 @@ export type ProductUncheckedUpdateWithoutPriceHistoryInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   categoryId?: Prisma.StringFieldUpdateOperationsInput | string
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1127,9 +1377,15 @@ export type ProductCreateWithoutTrackedProductsInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1153,10 +1409,16 @@ export type ProductUncheckedCreateWithoutTrackedProductsInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   categoryId: string
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1195,9 +1457,15 @@ export type ProductUpdateWithoutTrackedProductsInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1221,10 +1489,16 @@ export type ProductUncheckedUpdateWithoutTrackedProductsInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   categoryId?: Prisma.StringFieldUpdateOperationsInput | string
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1247,9 +1521,15 @@ export type ProductCreateWithoutAlertsInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1273,10 +1553,16 @@ export type ProductUncheckedCreateWithoutAlertsInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   categoryId: string
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1315,9 +1601,15 @@ export type ProductUpdateWithoutAlertsInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1341,10 +1633,16 @@ export type ProductUncheckedUpdateWithoutAlertsInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   categoryId?: Prisma.StringFieldUpdateOperationsInput | string
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1367,9 +1665,15 @@ export type ProductCreateWithoutClickTrackingInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1393,10 +1697,16 @@ export type ProductUncheckedCreateWithoutClickTrackingInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   categoryId: string
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1435,9 +1745,15 @@ export type ProductUpdateWithoutClickTrackingInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1461,10 +1777,16 @@ export type ProductUncheckedUpdateWithoutClickTrackingInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   categoryId?: Prisma.StringFieldUpdateOperationsInput | string
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1487,9 +1809,15 @@ export type ProductCreateWithoutProductReviewsInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1513,10 +1841,16 @@ export type ProductUncheckedCreateWithoutProductReviewsInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   categoryId: string
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1555,9 +1889,15 @@ export type ProductUpdateWithoutProductReviewsInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1581,10 +1921,16 @@ export type ProductUncheckedUpdateWithoutProductReviewsInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   categoryId?: Prisma.StringFieldUpdateOperationsInput | string
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1607,9 +1953,15 @@ export type ProductCreateWithoutProductVotesInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1633,10 +1985,16 @@ export type ProductUncheckedCreateWithoutProductVotesInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   categoryId: string
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1675,9 +2033,15 @@ export type ProductUpdateWithoutProductVotesInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1701,10 +2065,16 @@ export type ProductUncheckedUpdateWithoutProductVotesInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   categoryId?: Prisma.StringFieldUpdateOperationsInput | string
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1727,9 +2097,15 @@ export type ProductCreateWithoutAffiliateLinksInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1753,10 +2129,16 @@ export type ProductUncheckedCreateWithoutAffiliateLinksInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   categoryId: string
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1795,9 +2177,15 @@ export type ProductUpdateWithoutAffiliateLinksInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1821,10 +2209,16 @@ export type ProductUncheckedUpdateWithoutAffiliateLinksInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   categoryId?: Prisma.StringFieldUpdateOperationsInput | string
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1847,9 +2241,15 @@ export type ProductCreateWithoutProductReportsInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1873,10 +2273,16 @@ export type ProductUncheckedCreateWithoutProductReportsInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   categoryId: string
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1915,9 +2321,15 @@ export type ProductUpdateWithoutProductReportsInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1941,10 +2353,16 @@ export type ProductUncheckedUpdateWithoutProductReportsInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   categoryId?: Prisma.StringFieldUpdateOperationsInput | string
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1967,9 +2385,15 @@ export type ProductCreateWithoutWeeklyFeaturedInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -1993,10 +2417,16 @@ export type ProductUncheckedCreateWithoutWeeklyFeaturedInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   categoryId: string
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -2035,9 +2465,15 @@ export type ProductUpdateWithoutWeeklyFeaturedInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -2061,10 +2497,16 @@ export type ProductUncheckedUpdateWithoutWeeklyFeaturedInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   categoryId?: Prisma.StringFieldUpdateOperationsInput | string
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -2087,9 +2529,15 @@ export type ProductCreateManyCategoryInput = {
   slug: string
   brand?: string | null
   model?: string | null
+  ean?: string | null
+  mpn?: string | null
+  variantKey?: string | null
   imageUrl?: string | null
   isDemo?: boolean
   normalizedName: string
+  searchHits?: number
+  lastSearchedAt?: Date | string | null
+  nextDiscoveryAt?: Date | string | null
   aiDescription?: string | null
   aiDescriptionAt?: Date | string | null
   deletedAt?: Date | string | null
@@ -2103,9 +2551,15 @@ export type ProductUpdateWithoutCategoryInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -2129,9 +2583,15 @@ export type ProductUncheckedUpdateWithoutCategoryInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -2155,9 +2615,15 @@ export type ProductUncheckedUpdateManyWithoutCategoryInput = {
   slug?: Prisma.StringFieldUpdateOperationsInput | string
   brand?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ean?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  mpn?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  variantKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imageUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isDemo?: Prisma.BoolFieldUpdateOperationsInput | boolean
   normalizedName?: Prisma.StringFieldUpdateOperationsInput | string
+  searchHits?: Prisma.IntFieldUpdateOperationsInput | number
+  lastSearchedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  nextDiscoveryAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   aiDescription?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   aiDescriptionAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -2283,10 +2749,16 @@ export type ProductSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   slug?: boolean
   brand?: boolean
   model?: boolean
+  ean?: boolean
+  mpn?: boolean
+  variantKey?: boolean
   categoryId?: boolean
   imageUrl?: boolean
   isDemo?: boolean
   normalizedName?: boolean
+  searchHits?: boolean
+  lastSearchedAt?: boolean
+  nextDiscoveryAt?: boolean
   aiDescription?: boolean
   aiDescriptionAt?: boolean
   deletedAt?: boolean
@@ -2312,10 +2784,16 @@ export type ProductSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Exten
   slug?: boolean
   brand?: boolean
   model?: boolean
+  ean?: boolean
+  mpn?: boolean
+  variantKey?: boolean
   categoryId?: boolean
   imageUrl?: boolean
   isDemo?: boolean
   normalizedName?: boolean
+  searchHits?: boolean
+  lastSearchedAt?: boolean
+  nextDiscoveryAt?: boolean
   aiDescription?: boolean
   aiDescriptionAt?: boolean
   deletedAt?: boolean
@@ -2330,10 +2808,16 @@ export type ProductSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Exten
   slug?: boolean
   brand?: boolean
   model?: boolean
+  ean?: boolean
+  mpn?: boolean
+  variantKey?: boolean
   categoryId?: boolean
   imageUrl?: boolean
   isDemo?: boolean
   normalizedName?: boolean
+  searchHits?: boolean
+  lastSearchedAt?: boolean
+  nextDiscoveryAt?: boolean
   aiDescription?: boolean
   aiDescriptionAt?: boolean
   deletedAt?: boolean
@@ -2348,10 +2832,16 @@ export type ProductSelectScalar = {
   slug?: boolean
   brand?: boolean
   model?: boolean
+  ean?: boolean
+  mpn?: boolean
+  variantKey?: boolean
   categoryId?: boolean
   imageUrl?: boolean
   isDemo?: boolean
   normalizedName?: boolean
+  searchHits?: boolean
+  lastSearchedAt?: boolean
+  nextDiscoveryAt?: boolean
   aiDescription?: boolean
   aiDescriptionAt?: boolean
   deletedAt?: boolean
@@ -2359,7 +2849,7 @@ export type ProductSelectScalar = {
   updatedAt?: boolean
 }
 
-export type ProductOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "slug" | "brand" | "model" | "categoryId" | "imageUrl" | "isDemo" | "normalizedName" | "aiDescription" | "aiDescriptionAt" | "deletedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["product"]>
+export type ProductOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "slug" | "brand" | "model" | "ean" | "mpn" | "variantKey" | "categoryId" | "imageUrl" | "isDemo" | "normalizedName" | "searchHits" | "lastSearchedAt" | "nextDiscoveryAt" | "aiDescription" | "aiDescriptionAt" | "deletedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["product"]>
 export type ProductInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   category?: boolean | Prisma.CategoryDefaultArgs<ExtArgs>
   affiliateLinks?: boolean | Prisma.Product$affiliateLinksArgs<ExtArgs>
@@ -2402,10 +2892,16 @@ export type $ProductPayload<ExtArgs extends runtime.Types.Extensions.InternalArg
     slug: string
     brand: string | null
     model: string | null
+    ean: string | null
+    mpn: string | null
+    variantKey: string | null
     categoryId: string
     imageUrl: string | null
     isDemo: boolean
     normalizedName: string
+    searchHits: number
+    lastSearchedAt: Date | null
+    nextDiscoveryAt: Date | null
     aiDescription: string | null
     aiDescriptionAt: Date | null
     deletedAt: Date | null
@@ -2850,10 +3346,16 @@ export interface ProductFieldRefs {
   readonly slug: Prisma.FieldRef<"Product", 'String'>
   readonly brand: Prisma.FieldRef<"Product", 'String'>
   readonly model: Prisma.FieldRef<"Product", 'String'>
+  readonly ean: Prisma.FieldRef<"Product", 'String'>
+  readonly mpn: Prisma.FieldRef<"Product", 'String'>
+  readonly variantKey: Prisma.FieldRef<"Product", 'String'>
   readonly categoryId: Prisma.FieldRef<"Product", 'String'>
   readonly imageUrl: Prisma.FieldRef<"Product", 'String'>
   readonly isDemo: Prisma.FieldRef<"Product", 'Boolean'>
   readonly normalizedName: Prisma.FieldRef<"Product", 'String'>
+  readonly searchHits: Prisma.FieldRef<"Product", 'Int'>
+  readonly lastSearchedAt: Prisma.FieldRef<"Product", 'DateTime'>
+  readonly nextDiscoveryAt: Prisma.FieldRef<"Product", 'DateTime'>
   readonly aiDescription: Prisma.FieldRef<"Product", 'String'>
   readonly aiDescriptionAt: Prisma.FieldRef<"Product", 'DateTime'>
   readonly deletedAt: Prisma.FieldRef<"Product", 'DateTime'>
