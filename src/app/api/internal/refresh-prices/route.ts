@@ -7,6 +7,7 @@ import {
   snapshotCurrentPrices,
   type RefreshTier,
 } from "@/services/priceSnapshotService";
+import { evaluateAlertsForProducts } from "@/services/alertService";
 import { compactPriceHistory } from "@/services/priceCompactionService";
 
 export const dynamic = "force-dynamic";
@@ -38,12 +39,23 @@ async function handleRefreshPrices(request: Request) {
   const skipCompaction = url.searchParams.get("skipCompaction") === "1";
 
   const result = await snapshotCurrentPrices({ tier, limit, maxDurationMs });
+  const { updatedProductIds = [], ...publicResult } = result;
+
+  // Evaluar de inmediato solo las alertas de los productos cuyo precio/stock cambió
+  // (reutiliza la misma ejecución para no perder bajas rápidas entre crons diarios).
+  const alerts =
+    result.status === "completed" && updatedProductIds.length > 0
+      ? await evaluateAlertsForProducts(updatedProductIds, { trigger: "refresh" }).catch(() => ({
+          status: "error" as const,
+        }))
+      : { status: "skipped" as const, reason: "no_changed_products" };
+
   const compaction =
     !skipCompaction && result.status === "completed"
       ? await compactPriceHistory()
       : { status: "skipped" as const, reason: skipCompaction ? "requested" : `refresh_${result.status}` };
 
-  const body = { ...result, compaction };
+  const body = { ...publicResult, alerts, compaction };
 
   if (result.status === "database_unavailable") {
     return Response.json(body, { headers: noStoreHeaders, status: 503 });

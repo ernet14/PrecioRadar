@@ -11,18 +11,19 @@ name: Scheduled Automation
 
 on:
   schedule:
-    # Refresh progresivo de precios: cada hora en el minuto :15 UTC (24 corridas/día).
-    # Con limit=120 procesa hasta 2.880 ofertas/día con cuotas reservadas anti-inanición
+    # Refresh progresivo de precios: cada hora en el minuto :23 UTC (24 corridas/día).
+    # Minuto impar fuera de :00/:15/:30/:45 para reducir retrasos y descartes del scheduler de GitHub.
+    # Con limit=120 procesa hasta 2.880 intentos/día con cuotas reservadas anti-inanición
     # (45% hot, 30% comparable, 20% longtail, 5% recovery) + spillover.
     # Si no hay ofertas vencidas o ya hay una corrida activa (p. ej. Vercel 09:00), termina rápido con skip/no_offers.
-    - cron: "15 * * * *"
+    - cron: "23 * * * *"
 
-    # Cola de descubrimiento automático: cada 6 horas en el minuto :40 UTC (4 corridas/día x 5 = 20 tareas/día).
+    # Cola de descubrimiento automático: cada 6 horas en el minuto :47 UTC (4 corridas/día x 5 = 20 tareas/día).
     # En Vercel queda gateada por DISCOVERY_QUEUE_ENABLED (default false) y DISCOVERY_DAILY_BUDGET (default 20).
-    - cron: "40 */6 * * *"
+    - cron: "47 */6 * * *"
 
-    # Reporte diario por email (06:05 UTC = 03:05 ART). Reemplaza al job desactivado de cron-job.org.
-    - cron: "5 6 * * *"
+    # Reporte diario por email (06:11 UTC = 03:11 ART). Reemplaza al job desactivado de cron-job.org.
+    - cron: "11 6 * * *"
 
   workflow_dispatch:
     inputs:
@@ -61,7 +62,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: precioradar-auto-${{ github.event.schedule || github.event.inputs.job || 'manual' }}
+  group: precioradar-auto-${{ github.event_name == 'schedule' && (github.event.schedule == '23 * * * *' && 'refresh-prices' || github.event.schedule == '47 */6 * * *' && 'discovery' || 'daily-report') || github.event.inputs.job || 'manual' }}
   cancel-in-progress: false
 
 jobs:
@@ -90,9 +91,9 @@ jobs:
 
           if [ -z "${JOB}" ]; then
             case "${EVENT_SCHEDULE}" in
-              "15 * * * *")   JOB="refresh-prices" ;;
-              "40 */6 * * *") JOB="discovery" ;;
-              "5 6 * * *")    JOB="daily-report" ;;
+              "23 * * * *")   JOB="refresh-prices" ;;
+              "47 */6 * * *") JOB="discovery" ;;
+              "11 6 * * *")   JOB="daily-report" ;;
               *)
                 echo "::warning::Schedule no reconocido: ${EVENT_SCHEDULE}"
                 echo "outcome=ignored" >> "${GITHUB_OUTPUT}"
@@ -186,10 +187,46 @@ jobs:
           echo "app_status=${APP_STATUS}" >> "${GITHUB_OUTPUT}"
 
           if [ "${HTTP_CODE}" -ge 200 ] && [ "${HTTP_CODE}" -lt 300 ]; then
+            METRICS_LINE=""
+            if [ "${JOB}" = "refresh-prices" ]; then
+              PROC="$(jq -r '.processed // 0' "${BODY_FILE}" 2>/dev/null || echo 0)"
+              UPD="$(jq -r '.updated // 0' "${BODY_FILE}" 2>/dev/null || echo 0)"
+              ERRS="$(jq -r '.errors // 0' "${BODY_FILE}" 2>/dev/null || echo 0)"
+              OUTS="$(jq -r '.outliers // 0' "${BODY_FILE}" 2>/dev/null || echo 0)"
+              AL_TRIG="$(jq -r '.alerts.createdCount // 0' "${BODY_FILE}" 2>/dev/null || echo 0)"
+              METRICS_LINE="- **Trabajo real:** \`${PROC}\` procesadas, \`${UPD}\` actualizadas, \`${ERRS}\` errores, \`${OUTS}\` outliers, \`${AL_TRIG}\` alertas disparadas."
+              if [ "${PROC}" -gt 0 ] && [ "${UPD}" -eq 0 ] && [ "${ERRS}" -ge "${PROC}" ]; then
+                echo "outcome=error" >> "${GITHUB_OUTPUT}"
+                echo "reason=ZERO_UPDATES_ALL_ERRORS" >> "${GITHUB_OUTPUT}"
+                echo "::error title=refresh-prices sin actualizaciones::Procesó ${PROC} ofertas pero todas fallaron (${ERRS} errores, 0 actualizadas)."
+                {
+                  echo "### ❌ \`refresh-prices\` no actualizó ninguna oferta (\`${ERRS}/${PROC}\` errores)"
+                  echo "- **Fecha:** ${NOW_UTC}"
+                  echo "${METRICS_LINE}"
+                } >> "${GITHUB_STEP_SUMMARY}"
+                exit 1
+              fi
+            elif [ "${JOB}" = "discovery" ]; then
+              D_PROC="$(jq -r '.run.processed // 0' "${BODY_FILE}" 2>/dev/null || echo 0)"
+              D_OK="$(jq -r '.run.succeeded // 0' "${BODY_FILE}" 2>/dev/null || echo 0)"
+              D_FAIL="$(jq -r '.run.failed // 0' "${BODY_FILE}" 2>/dev/null || echo 0)"
+              D_FOUND="$(jq -r '.run.discovered // 0' "${BODY_FILE}" 2>/dev/null || echo 0)"
+              METRICS_LINE="- **Trabajo real:** \`${D_PROC}\` tareas (\`${D_OK}\` ok, \`${D_FAIL}\` err), \`${D_FOUND}\` hallazgos."
+            elif [ "${JOB}" = "evaluate-alerts" ]; then
+              A_EVAL="$(jq -r '.evaluatedCount // 0' "${BODY_FILE}" 2>/dev/null || echo 0)"
+              A_TRIG="$(jq -r '.createdCount // 0' "${BODY_FILE}" 2>/dev/null || echo 0)"
+              A_EM_OK="$(jq -r '.emailSentCount // 0' "${BODY_FILE}" 2>/dev/null || echo 0)"
+              A_EM_ERR="$(jq -r '.emailFailedCount // 0' "${BODY_FILE}" 2>/dev/null || echo 0)"
+              A_PU_OK="$(jq -r '.pushSentCount // 0' "${BODY_FILE}" 2>/dev/null || echo 0)"
+              A_PU_ERR="$(jq -r '.pushFailedCount // 0' "${BODY_FILE}" 2>/dev/null || echo 0)"
+              METRICS_LINE="- **Trabajo real:** \`${A_EVAL}\` evaluadas, \`${A_TRIG}\` disparadas, email \`${A_EM_OK}/${A_EM_ERR}\`, push \`${A_PU_OK}/${A_PU_ERR}\`."
+            fi
+
             echo "outcome=ok" >> "${GITHUB_OUTPUT}"
             {
               echo "### ✅ \`${JOB}\` respondió HTTP \`${HTTP_CODE}\` (estado: \`${APP_STATUS}\`)"
               echo "- **Fecha:** ${NOW_UTC}"
+              if [ -n "${METRICS_LINE}" ]; then echo "${METRICS_LINE}"; fi
               echo "- **Nota:** en \`refresh-prices\`, 24 tandas × hasta 120 equivalen como máximo a 2.880 intentos diarios (una oferta puede repetirse)."
             } >> "${GITHUB_STEP_SUMMARY}"
             exit 0

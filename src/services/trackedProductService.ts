@@ -536,7 +536,9 @@ export async function listTrackedProducts(
       };
 
       try {
-        const product = await getProductDetailBySlug(trackedProduct.product.slug);
+        const product = await getProductDetailBySlug(trackedProduct.product.slug, {
+          enableLiveFallback: false,
+        });
 
         if (!product) {
           return fallback;
