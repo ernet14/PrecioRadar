@@ -4,6 +4,10 @@
 > proyecto versionado en el repo (distinto de la memoria cross-sesión del agente, que vive
 > fuera del repo).
 
+## 2026-12-17 — Eventos comerciales automáticos (14 eventos, sync CACE en Redis, sin migración)
+- `commercialEvents.ts` calcula dinámicamente los 14 eventos argentinos (fijos, móviles y bisiestos) en `America/Argentina/Buenos_Aires` con ventana de 21 días, prioridad en superposiciones y `dateStatus: "estimated"` para Hot Sale/CyberMonday sin confirmar (`bankPromoBotService` no autopublica promos con ventanas estimadas).
+- `commercialEventSyncService.ts` guarda overrides oficiales de CACE en Upstash Redis (`price-radar:commercial-events:overrides:v1`, TTL 180 d, caché en memoria 1 h) desde el cron diario `evaluate-bank-promos` (0 migraciones de Postgres y 0 HTTP externos por visita); `promoHighlights.ts` filtra `INFLATED` y `seedDiscoveryJobs` prioriza hasta 6 búsquedas faltantes por evento (`priority: 75`) respetando `DISCOVERY_DAILY_BUDGET=20`. Ver [eventos-comerciales.md](../eventos-comerciales.md).
+
 ## 2026-12-17 — Promos y eventos
 - El calendario sigue el día argentino. Los destacados de MODO enlazan a sus condiciones y no modifican precios, alertas ni BankPromo. Los precios recientes requieren una captura coincidente en las últimas 24 horas.
 
