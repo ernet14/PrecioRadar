@@ -1,20 +1,66 @@
+import type { Prisma } from "@/generated/prisma/client";
 import { getPrismaClient } from "@/lib/prisma";
+import { acquireCronRunGuard } from "@/lib/cronRunGuard";
 import { logger } from "@/lib/logger";
+import { MerchantCooldown, webProviders } from "@/providers/stores/webProviders";
 import { providerByStoreSlug } from "@/providers/stores";
 import type { ProviderProduct } from "@/providers/stores/types";
-import { getCanonicalProductKey, slugify } from "@/lib/utils";
+import {
+  areVariantSpecsCompatible,
+  extractVariantSpecs,
+  formatVariantSuffix,
+  resolveProductIdentity,
+  slugify,
+  type VariantSpecs,
+} from "@/lib/utils";
 import { normalizeCategorySlug, isFoodProduct } from "@/data/categories";
 
+export type RefreshTier = "all" | "hot" | "comparable" | "longtail" | "recovery";
+export type ConcreteRefreshTier = Exclude<RefreshTier, "all">;
+
+export type SnapshotOptions = {
+  limit?: number;
+  tier?: RefreshTier;
+  concurrency?: number;
+  maxDurationMs?: number;
+  bypassLock?: boolean;
+};
+
 export type SnapshotResult = {
-  status: "completed" | "database_unavailable" | "error" | "no_offers";
+  status: "completed" | "database_unavailable" | "error" | "no_offers" | "skipped";
+  reason?: string;
+  tier?: RefreshTier;
+  byTier?: Record<ConcreteRefreshTier, number>;
   processed: number;
   updated: number;
   errors: number;
   outliers: number;
+  stoppedByBudget?: boolean;
+};
+
+export type PersistOfferViewResult =
+  | { ok: true; slug: string }
+  | {
+      ok: false;
+      slug: null;
+      reason: "demo" | "filtered" | "deleted" | "database_unavailable" | "error";
+    };
+
+export type PersistSearchGroupInput = {
+  slug: string;
+  canonicalKey?: string | null;
+  offers: ProviderProduct[];
+};
+
+export type PersistSearchSummary = {
+  persistedSlugs: Map<string, string>;
+  failedSlugs: Set<string>;
+  databaseStatus: "ok" | "database_unavailable" | "error";
 };
 
 const OUTLIER_LOWER_RATIO = 0.5;
 const OUTLIER_UPPER_RATIO = 1.5;
+const DEFAULT_SEARCH_PERSIST_TIMEOUT_MS = 4_500;
 
 function isOutlier(newPrice: number, lastPrice: number) {
   if (lastPrice <= 0) return false;
@@ -23,17 +69,38 @@ function isOutlier(newPrice: number, lastPrice: number) {
 
 function getStoreBaseUrl(productUrl: string): string {
   try {
-    return new URL(productUrl).origin;
+    const u = new URL(productUrl);
+    return u.origin;
   } catch {
     return productUrl;
   }
+}
+
+function pickOfferBreakdownFields(offer: ProviderProduct) {
+  return {
+    ...(offer.listPrice !== undefined ? { listPrice: offer.listPrice } : {}),
+    ...(offer.cashPrice !== undefined ? { cashPrice: offer.cashPrice } : {}),
+    ...(offer.transferPrice !== undefined ? { transferPrice: offer.transferPrice } : {}),
+    ...(offer.installmentsCount !== undefined ? { installmentsCount: offer.installmentsCount } : {}),
+    ...(offer.installmentAmount !== undefined ? { installmentAmount: offer.installmentAmount } : {}),
+    ...(offer.installmentsInterestFree !== undefined
+      ? { installmentsInterestFree: offer.installmentsInterestFree }
+      : {}),
+    ...(offer.totalFinancedPrice !== undefined ? { totalFinancedPrice: offer.totalFinancedPrice } : {}),
+    ...(offer.shippingCost !== undefined ? { shippingCost: offer.shippingCost } : {}),
+    ...(offer.freeShipping !== undefined ? { freeShipping: offer.freeShipping } : {}),
+    ...(offer.ean !== undefined ? { ean: offer.ean } : {}),
+    ...(offer.sku !== undefined ? { sku: offer.sku } : {}),
+    ...(offer.matchConfidence !== undefined ? { matchConfidence: offer.matchConfidence } : {}),
+    ...(offer.priceVerified !== undefined ? { priceVerified: offer.priceVerified } : {}),
+  };
 }
 
 // Límite defensivo de ofertas a persistir por búsqueda (evita inflar la DB).
 const MAX_PERSIST_PER_SEARCH = 30;
 
 async function ensureStore(
-  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  prisma: Prisma.TransactionClient,
   slug: string,
   name: string,
   baseUrl: string,
@@ -41,83 +108,239 @@ async function ensureStore(
   return prisma.store.upsert({
     where: { slug },
     create: { slug, name, baseUrl, active: true, hasAffiliate: false, affiliateEnabled: false },
-    update: {},
+    update: { slug },
   });
 }
 
 async function ensureCategory(
-  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  prisma: Prisma.TransactionClient,
   slug: string,
   name: string,
 ) {
   return prisma.category.upsert({
     where: { slug },
     create: { slug, name, active: true },
-    update: {},
+    update: { slug },
   });
 }
 
-async function ensureProduct(
-  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+function hasIncompatibleSiblingOffers(
+  offers: Array<{ id: string; title: string }>,
+  offerSpecs: VariantSpecs,
+  excludeOfferId?: string,
+) {
+  return offers.some((candidate) => {
+    if (excludeOfferId && candidate.id === excludeOfferId) return false;
+    return !areVariantSpecsCompatible(extractVariantSpecs(candidate.title), offerSpecs);
+  });
+}
+
+function buildDisambiguatedSlug(
+  baseSlug: string,
+  offer: ProviderProduct,
+  offerSpecs: VariantSpecs,
+) {
+  const variantSuffix = formatVariantSuffix(offerSpecs);
+  if (variantSuffix && !baseSlug.endsWith(variantSuffix)) {
+    return `${baseSlug}-${variantSuffix}`;
+  }
+  const storeSuffix = slugify(offer.storeSlug);
+  if (storeSuffix && !baseSlug.endsWith(storeSuffix)) {
+    return `${baseSlug}-${storeSuffix}`;
+  }
+  return `${baseSlug}-${slugify(offer.externalId)}`;
+}
+
+async function ensureProductForVariant(
+  prisma: Prisma.TransactionClient,
   offer: ProviderProduct,
   categoryId: string,
+  storeId: string,
+  targetSlug: string,
+  canonicalKey: string | null,
+  offerSpecs: VariantSpecs,
 ) {
-  // Slug canónico (marca + SKU) cuando existe: hace que la MISMA oferta de
-  // distintas tiendas caiga en un único Product y se compare entre tiendas.
-  // Si no hay SKU confiable, cae al slug por nombre (sin agrupar cross-store).
-  const productSlug =
-    getCanonicalProductKey({ name: offer.name, brand: offer.brand, ean: offer.ean }) ??
-    offer.slug ??
-    slugify(offer.name);
+  let candidateSlug = targetSlug;
+
+  const existingBySlug = await prisma.product.findUnique({
+    where: { slug: candidateSlug },
+    include: {
+      offers: {
+        where: { isDemo: false },
+        select: { id: true, storeId: true, title: true },
+      },
+    },
+  });
+
+  if (existingBySlug) {
+    if (existingBySlug.deletedAt) {
+      return existingBySlug;
+    }
+
+    const incompatibleVariant = hasIncompatibleSiblingOffers(
+      existingBySlug.offers,
+      offerSpecs,
+    );
+    const unverifiedCrossStoreCollision =
+      canonicalKey === null &&
+      existingBySlug.offers.some((existingOffer) => existingOffer.storeId !== storeId);
+
+    if (!incompatibleVariant && !unverifiedCrossStoreCollision) {
+      if (!existingBySlug.imageUrl && offer.imageUrl) {
+        return prisma.product.update({
+          where: { id: existingBySlug.id },
+          data: { imageUrl: offer.imageUrl },
+        });
+      }
+      return existingBySlug;
+    }
+
+    candidateSlug = buildDisambiguatedSlug(targetSlug, offer, offerSpecs);
+  }
 
   return prisma.product.upsert({
-    where: { slug: productSlug },
+    where: { slug: candidateSlug },
     create: {
-      slug: productSlug,
+      slug: candidateSlug,
       name: offer.name,
       normalizedName: offer.normalizedName,
       brand: offer.brand ?? null,
       model: offer.model ?? null,
+      ean: offer.ean ?? null,
+      mpn: offer.sku ?? null,
+      variantKey: formatVariantSuffix(offerSpecs) || null,
       categoryId,
       imageUrl: offer.imageUrl ?? null,
       isDemo: false,
+      nextDiscoveryAt: new Date(Date.now() + 6 * 60 * 60 * 1000),
     },
-    update: { imageUrl: offer.imageUrl ?? null },
+    update: {
+      slug: candidateSlug,
+      ...(offer.imageUrl ? { imageUrl: offer.imageUrl } : {}),
+      ...(offer.ean ? { ean: offer.ean } : {}),
+    },
   });
 }
 
 async function upsertOffer(
-  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  prisma: Prisma.TransactionClient,
   offer: ProviderProduct,
-  productId: string,
+  categoryId: string,
   storeId: string,
+  targetSlug: string,
+  canonicalKey: string | null,
+  offerSpecs: VariantSpecs,
 ) {
   const existing = await prisma.productOffer.findFirst({
     where: { storeId, externalId: offer.externalId },
+    include: {
+      product: {
+        include: {
+          offers: {
+            where: { isDemo: false },
+            select: { id: true, storeId: true, title: true },
+          },
+        },
+      },
+    },
   });
 
-  if (existing) {
-    return prisma.productOffer.update({
-      where: { id: existing.id },
-      // Reasignamos productId: si la oferta venía bajo un Product viejo (slug
-      // por nombre) la consolidamos en el Product canónico. El historial sigue
-      // ligado por offerId, así que no se pierde.
-      data: {
-        productId,
-        price: offer.price,
-        available: offer.available,
-        lastCheckedAt: offer.lastCheckedAt,
-      },
-    });
+  if (existing && !existing.product.deletedAt && !existing.product.isDemo) {
+    const existingHasConflict = hasIncompatibleSiblingOffers(
+      existing.product.offers,
+      offerSpecs,
+      existing.id,
+    );
+    const existingHasUnverifiedCrossStore =
+      canonicalKey === null &&
+      existing.product.offers.some(
+        (sibling) => sibling.id !== existing.id && sibling.storeId !== storeId,
+      );
+
+    // Preservamos el Product existente si sigue siendo coherente y no hay clave
+    // canónica nueva que justifique consolidar: así no rompemos enlaces válidos
+    // previos (ej. msi-rtx5070) ni partimos su historial.
+    const shouldKeepExistingProduct =
+      (existing.product.slug === targetSlug &&
+        !existingHasConflict &&
+        !existingHasUnverifiedCrossStore) ||
+      (!existingHasConflict &&
+        !existingHasUnverifiedCrossStore &&
+        canonicalKey === null);
+
+    if (existing.isDemo) {
+      return null;
+    }
+
+    if (shouldKeepExistingProduct) {
+      if (existing.lastCheckedAt && existing.lastCheckedAt >= offer.lastCheckedAt) {
+        return { product: existing.product, productOffer: existing, skippedWrite: true };
+      }
+      const updatedOffer = await prisma.productOffer.update({
+        where: { id: existing.id },
+        data: {
+          title: offer.title,
+          price: offer.price,
+          ...pickOfferBreakdownFields(offer),
+          productUrl: offer.productUrl,
+          imageUrl: offer.imageUrl ?? existing.imageUrl,
+          available: offer.available,
+          lastCheckedAt: offer.lastCheckedAt,
+          consecutiveFailures: 0,
+          lastError: null,
+        },
+      });
+      return { product: existing.product, productOffer: updatedOffer, skippedWrite: false };
+    }
   }
 
-  return prisma.productOffer.create({
+  const product = await ensureProductForVariant(
+    prisma,
+    offer,
+    categoryId,
+    storeId,
+    targetSlug,
+    canonicalKey,
+    offerSpecs,
+  );
+
+  if (product.deletedAt) {
+    return null;
+  }
+
+  if (existing) {
+    if (existing.isDemo) {
+      return null;
+    }
+    if (existing.lastCheckedAt && existing.lastCheckedAt >= offer.lastCheckedAt) {
+      return { product: existing.product, productOffer: existing, skippedWrite: true };
+    }
+    const updatedOffer = await prisma.productOffer.update({
+      where: { id: existing.id },
+      data: {
+        productId: product.id,
+        title: offer.title,
+        price: offer.price,
+        ...pickOfferBreakdownFields(offer),
+        productUrl: offer.productUrl,
+        imageUrl: offer.imageUrl ?? existing.imageUrl,
+        available: offer.available,
+        lastCheckedAt: offer.lastCheckedAt,
+        consecutiveFailures: 0,
+        lastError: null,
+      },
+    });
+    return { product, productOffer: updatedOffer, skippedWrite: false };
+  }
+
+  const createdOffer = await prisma.productOffer.create({
     data: {
-      productId,
+      productId: product.id,
       storeId,
       externalId: offer.externalId,
       title: offer.title,
       price: offer.price,
+      ...pickOfferBreakdownFields(offer),
       currency: offer.currency,
       productUrl: offer.productUrl,
       imageUrl: offer.imageUrl ?? null,
@@ -127,18 +350,20 @@ async function upsertOffer(
       lastCheckedAt: offer.lastCheckedAt,
     },
   });
+
+  return { product, productOffer: createdOffer, skippedWrite: false };
 }
 
 async function recordTodayPriceHistory(
-  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  prisma: Prisma.TransactionClient,
   offerId: string,
   productId: string,
   storeId: string,
   offer: ProviderProduct,
   source: string,
 ) {
-  const dayStart = new Date();
-  dayStart.setHours(0, 0, 0, 0);
+  const dayStart = new Date(offer.lastCheckedAt);
+  dayStart.setUTCHours(0, 0, 0, 0);
 
   const existingToday = await prisma.priceHistory.findFirst({
     where: { offerId, recordedAt: { gte: dayStart }, isDemo: false },
@@ -160,57 +385,262 @@ async function recordTodayPriceHistory(
   }
 }
 
-// Llamar fire-and-forget cuando el usuario ve un producto o aparece en búsqueda.
-// Persiste en DB (cualquier provider real) para que el cron tenga qué actualizar.
-export async function persistProductOfferView(offer: ProviderProduct): Promise<void> {
-  if (offer.isDemo || !offer.externalId) return;
+export async function persistProductOfferViewResult(
+  offer: ProviderProduct,
+  opts?: {
+    preferredSlug?: string;
+    canonicalKey?: string | null;
+    prismaClient?: ReturnType<typeof getPrismaClient>;
+  },
+): Promise<PersistOfferViewResult> {
+  if (offer.isDemo || !offer.externalId) {
+    return { ok: false, slug: null, reason: "demo" };
+  }
+  if (!offer.available || offer.currency !== "ARS" || !(offer.price > 0)) {
+    return { ok: false, slug: null, reason: "filtered" };
+  }
   // Sin alimentos por ahora: red de seguridad central para que ni la búsqueda en
   // vivo (súper Día/Vea/Jumbo/Carrefour/Más Online) meta comida en el catálogo.
-  if (isFoodProduct(offer.name)) return;
+  if (isFoodProduct(offer.name)) {
+    return { ok: false, slug: null, reason: "filtered" };
+  }
 
-  const prisma = getPrismaClient();
+  const prisma = opts?.prismaClient !== undefined ? opts.prismaClient : getPrismaClient();
 
-  if (!prisma) return;
+  if (!prisma) {
+    return { ok: false, slug: null, reason: "database_unavailable" };
+  }
 
   try {
-    const store = await ensureStore(
-      prisma,
-      offer.storeSlug,
-      offer.storeName,
-      getStoreBaseUrl(offer.productUrl),
-    );
+    const runInTx = <T>(
+      fn: (tx: Prisma.TransactionClient) => Promise<T>,
+    ): Promise<T> =>
+      typeof prisma.$transaction === "function"
+        ? prisma.$transaction(fn)
+        : fn(prisma);
 
-    if (store.deletedAt) return;
+    return await runInTx(async (tx): Promise<PersistOfferViewResult> => {
+      const store = await ensureStore(
+        tx,
+        offer.storeSlug,
+        offer.storeName,
+        getStoreBaseUrl(offer.productUrl),
+      );
 
-    const categorySlug = normalizeCategorySlug({
-      name: offer.name,
-      slug: offer.categorySlug,
-    }) ?? "general";
-    const category = await ensureCategory(prisma, categorySlug, categorySlug);
+      if (store.deletedAt || store.isDemo || !store.active) {
+        return { ok: false, slug: null, reason: "deleted" };
+      }
 
-    if (category.deletedAt) return;
+      const categorySlug = normalizeCategorySlug({
+        name: offer.name,
+        slug: offer.categorySlug,
+      }) ?? "general";
+      const category = await ensureCategory(tx, categorySlug, categorySlug);
 
-    const product = await ensureProduct(prisma, offer, category.id);
+      if (category.deletedAt) {
+        return { ok: false, slug: null, reason: "deleted" };
+      }
 
-    if (product.deletedAt) return;
+      const identity = resolveProductIdentity({
+        brand: offer.brand,
+        ean: offer.ean,
+        name: offer.name,
+        slug: offer.slug,
+        storeSlug: offer.storeSlug,
+        title: offer.title,
+      });
+      const targetSlug = opts?.preferredSlug ?? identity.slug;
+      const canonicalKey =
+        opts?.canonicalKey !== undefined ? opts.canonicalKey : identity.canonicalKey;
 
-    const productOffer = await upsertOffer(prisma, offer, product.id, store.id);
+      const upserted = await upsertOffer(
+        tx,
+        offer,
+        category.id,
+        store.id,
+        targetSlug,
+        canonicalKey,
+        identity.specs,
+      );
 
-    await recordTodayPriceHistory(
-      prisma,
-      productOffer.id,
-      product.id,
-      store.id,
-      offer,
-      `${offer.provider}-view`,
-    );
-  } catch {
-    // fire-and-forget: no propagamos errores de persistencia
+      if (!upserted || upserted.product.isDemo || upserted.product.deletedAt) {
+        return { ok: false, slug: null, reason: "deleted" };
+      }
+
+      if (!upserted.skippedWrite) {
+        await recordTodayPriceHistory(
+          tx,
+          upserted.productOffer.id,
+          upserted.product.id,
+          store.id,
+          offer,
+          `${offer.provider}-view`,
+        );
+      }
+
+      return { ok: true, slug: upserted.product.slug };
+    });
+  } catch (error) {
+    logger.error("Unable to persist product offer view.", {
+      error,
+      route: "priceSnapshotService.persistProductOfferViewResult",
+      metadata: { storeSlug: offer.storeSlug },
+    });
+    return { ok: false, slug: null, reason: "error" };
   }
 }
 
-// Persiste un lote de ofertas reales de una búsqueda (demand-driven tracking):
-// solo se trackea lo que la gente busca. Fire-and-forget, deduplicado y acotado.
+// Una respuesta explícita de falta de stock invalida la copia anterior.
+// Un timeout o una página ambigua nunca desactiva una oferta.
+export async function markSoldOut(offers: ProviderProduct[]) {
+  const prisma = getPrismaClient();
+  if (!prisma) return;
+  for (const item of offers.filter((o) => !o.available && !o.isDemo && o.externalId).slice(0, MAX_PERSIST_PER_SEARCH)) {
+    try {
+      await prisma.productOffer.updateMany({
+        where: {
+          externalId: item.externalId,
+          store: { slug: item.storeSlug, isDemo: false },
+          isDemo: false,
+          available: true,
+          lastCheckedAt: { lt: item.lastCheckedAt },
+        },
+        data: { available: false, lastCheckedAt: item.lastCheckedAt },
+      });
+    } catch {
+      logger.warn("No se pudo actualizar la disponibilidad.");
+    }
+  }
+}
+
+// Persiste en DB (cualquier provider real) para que el cron tenga qué actualizar.
+export async function persistProductOfferView(offer: ProviderProduct): Promise<void> {
+  await persistProductOfferViewResult(offer);
+}
+
+// Persiste los grupos visibles de una búsqueda respetando identidad de variante
+// y devolviendo qué slugs quedaron efectivamente guardados en la base.
+export async function persistSearchResultGroups(
+  groups: PersistSearchGroupInput[],
+  opts?: {
+    maxOffers?: number;
+    timeoutMs?: number;
+    persistOffer?: (
+      offer: ProviderProduct,
+      options?: { preferredSlug?: string; canonicalKey?: string | null },
+    ) => Promise<PersistOfferViewResult>;
+  },
+): Promise<PersistSearchSummary> {
+  const maxOffers = opts?.maxOffers ?? MAX_PERSIST_PER_SEARCH;
+  const timeoutMs = opts?.timeoutMs ?? DEFAULT_SEARCH_PERSIST_TIMEOUT_MS;
+  const persistOffer = opts?.persistOffer ?? persistProductOfferViewResult;
+
+  const persistedSlugs = new Map<string, string>();
+  const failedSlugs = new Set<string>();
+  let databaseStatus: PersistSearchSummary["databaseStatus"] = "ok";
+
+  const seenOfferKeys = new Set<string>();
+  let persistedOfferCount = 0;
+  let consecutiveDbErrors = 0;
+  const deadline = Date.now() + timeoutMs;
+
+  // Primera pasada: asegurar al menos una oferta por ficha visible para que
+  // cada «Ver comparación» abra al primer clic antes de agotar el cupo.
+  const firstPassOffers = groups.map((group) =>
+    group.offers.find((offer) => !offer.isDemo && Boolean(offer.externalId)) ?? null,
+  );
+
+  for (let index = 0; index < groups.length; index += 1) {
+    const group = groups[index];
+    const offer = firstPassOffers[index];
+    if (!offer) continue;
+
+    const offerKey = `${offer.storeSlug}:${offer.externalId}`;
+    if (seenOfferKeys.has(offerKey)) continue;
+    seenOfferKeys.add(offerKey);
+
+    if (
+      persistedOfferCount >= maxOffers ||
+      Date.now() >= deadline ||
+      databaseStatus === "database_unavailable" ||
+      consecutiveDbErrors >= 2
+    ) {
+      failedSlugs.add(group.slug);
+      continue;
+    }
+
+    persistedOfferCount += 1;
+    const result = await persistOffer(offer, {
+      preferredSlug: group.slug,
+      canonicalKey: group.canonicalKey,
+    });
+
+    if (result.ok) {
+      consecutiveDbErrors = 0;
+      persistedSlugs.set(group.slug, result.slug);
+      failedSlugs.delete(group.slug);
+    } else {
+      failedSlugs.add(group.slug);
+      if (result.reason === "database_unavailable") {
+        databaseStatus = "database_unavailable";
+      } else if (result.reason === "error") {
+        databaseStatus = "error";
+        consecutiveDbErrors += 1;
+      }
+    }
+  }
+
+  // Segunda pasada: completar ofertas adicionales de cada grupo dentro del cupo.
+  for (const group of groups) {
+    let groupPersistedSlug = persistedSlugs.get(group.slug) ?? null;
+
+    for (const offer of group.offers) {
+      if (offer.isDemo || !offer.externalId) continue;
+      const offerKey = `${offer.storeSlug}:${offer.externalId}`;
+      if (seenOfferKeys.has(offerKey)) continue;
+      seenOfferKeys.add(offerKey);
+
+      if (
+        persistedOfferCount >= maxOffers ||
+        Date.now() >= deadline ||
+        databaseStatus === "database_unavailable" ||
+        consecutiveDbErrors >= 2
+      ) {
+        if (!groupPersistedSlug) failedSlugs.add(group.slug);
+        break;
+      }
+
+      persistedOfferCount += 1;
+      const result = await persistOffer(offer, {
+        preferredSlug: groupPersistedSlug ?? group.slug,
+        canonicalKey: group.canonicalKey,
+      });
+
+      if (result.ok) {
+        consecutiveDbErrors = 0;
+        if (!groupPersistedSlug) {
+          groupPersistedSlug = result.slug;
+          persistedSlugs.set(group.slug, result.slug);
+          failedSlugs.delete(group.slug);
+        }
+      } else if (result.reason === "database_unavailable") {
+        databaseStatus = "database_unavailable";
+        break;
+      } else if (result.reason === "error") {
+        databaseStatus = "error";
+        consecutiveDbErrors += 1;
+      }
+    }
+
+    if (!groupPersistedSlug && group.offers.length > 0) {
+      failedSlugs.add(group.slug);
+    }
+  }
+
+  return { persistedSlugs, failedSlugs, databaseStatus };
+}
+
+// Compatibilidad: persiste un lote plano de ofertas reales (deduplicado y acotado).
 export async function persistSearchResults(offers: ProviderProduct[]): Promise<void> {
   const unique = new Map<string, ProviderProduct>();
   for (const offer of offers) {
@@ -220,22 +650,281 @@ export async function persistSearchResults(offers: ProviderProduct[]): Promise<v
 
   // Secuencial a propósito: upserts paralelos de Store/Category/Product
   // compartidos producen carreras (unique violation) porque el upsert de
-  // Prisma no es atómico. Es fire-and-forget, no bloquea la respuesta.
+  // Prisma no es atómico. Esperar el guardado permite abrir la ficha al primer clic.
   const capped = Array.from(unique.values()).slice(0, MAX_PERSIST_PER_SEARCH);
   for (const offer of capped) {
-    await persistProductOfferView(offer);
+    await persistProductOfferViewResult(offer);
   }
 }
 
-// Llamado por el cron. Refresca precios de todas las ofertas no-demo en DB.
-export async function snapshotCurrentPrices(): Promise<SnapshotResult> {
+const TIER_STALE_HOURS: Record<ConcreteRefreshTier, number> = {
+  hot: 6,
+  comparable: 24,
+  longtail: 72,
+  recovery: 168,
+};
+
+const TIER_ORDER: ConcreteRefreshTier[] = ["hot", "comparable", "longtail", "recovery"];
+const DEFAULT_REFRESH_MAX_RUNS_PER_DAY = 96;
+const STALE_REFRESH_LOCK_MS = 15 * 60_000;
+
+/**
+ * Reserva cuotas mínimas por nivel para `tier="all"` (45% hot, 30% comparable,
+ * 20% longtail, 5% recovery) evitando que los productos menos populares queden
+ * permanentemente relegados cuando `hot` o `comparable` están cargados.
+ * Los cupos no usados por un nivel se redistribuyen en una segunda pasada.
+ */
+export function allocateTierQuotas(limit: number): Record<ConcreteRefreshTier, number> {
+  const safe = Math.max(1, Math.floor(limit));
+  if (safe < 4) {
+    return {
+      hot: 1,
+      comparable: safe >= 2 ? 1 : 0,
+      longtail: safe >= 3 ? 1 : 0,
+      recovery: 0,
+    };
+  }
+  const recovery = Math.max(1, Math.round(safe * 0.05));
+  const longtail = Math.max(1, Math.round(safe * 0.2));
+  const comparable = Math.max(1, Math.round(safe * 0.3));
+  const hot = Math.max(1, safe - comparable - longtail - recovery);
+  return { hot, comparable, longtail, recovery };
+}
+
+function interleaveByStore<T extends { storeId: string }>(items: T[]): T[] {
+  const buckets = new Map<string, T[]>();
+  for (const item of items) {
+    const list = buckets.get(item.storeId) ?? [];
+    list.push(item);
+    buckets.set(item.storeId, list);
+  }
+  const queues = Array.from(buckets.values());
+  const result: T[] = [];
+  let added = true;
+  while (added) {
+    added = false;
+    for (const queue of queues) {
+      const next = queue.shift();
+      if (next) {
+        result.push(next);
+        added = true;
+      }
+    }
+  }
+  return result;
+}
+
+async function queryTierDueIds(
+  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  storeIds: string[],
+  currentTier: ConcreteRefreshTier,
+  take: number,
+  excludeIds: string[],
+  nowMs: number,
+): Promise<string[]> {
+  if (take <= 0) return [];
+  const cutoff = new Date(nowMs - TIER_STALE_HOURS[currentTier] * 3_600_000);
+  const starvationCutoff = new Date(nowMs - 7 * 24 * 3_600_000);
+  const hasExcludes = excludeIds.length > 0;
+  const fetchLimit = hasExcludes ? take + Math.min(excludeIds.length, 200) : take;
+  let rows: Array<{ id: string }> = [];
+
+  if (currentTier === "hot") {
+    rows = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT o.id
+      FROM "ProductOffer" o
+      JOIN "Product" p ON p.id = o."productId"
+      WHERE o."storeId" = ANY(${storeIds}::uuid[])
+        AND o."isDemo" = false AND o.available = true AND o."externalId" IS NOT NULL
+        AND p."deletedAt" IS NULL AND p."isDemo" = false
+        AND (o."lastCheckedAt" IS NULL OR o."lastCheckedAt" < ${cutoff})
+        AND (
+          p."searchHits" > 0
+          OR EXISTS (SELECT 1 FROM "TrackedProduct" tp WHERE tp."productId" = p.id)
+          OR EXISTS (SELECT 1 FROM "Alert" a WHERE a."productId" = p.id AND a.active = true)
+        )
+      ORDER BY o."lastCheckedAt" ASC NULLS FIRST, p."searchHits" DESC
+      LIMIT ${fetchLimit}
+    `;
+  } else if (currentTier === "comparable") {
+    rows = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT o.id
+      FROM "ProductOffer" o
+      JOIN "Product" p ON p.id = o."productId"
+      WHERE o."storeId" = ANY(${storeIds}::uuid[])
+        AND o."isDemo" = false AND o.available = true AND o."externalId" IS NOT NULL
+        AND p."deletedAt" IS NULL AND p."isDemo" = false
+        AND (o."lastCheckedAt" IS NULL OR o."lastCheckedAt" < ${cutoff})
+        AND (
+          SELECT COUNT(DISTINCT o2."storeId")
+          FROM "ProductOffer" o2
+          WHERE o2."productId" = o."productId" AND o2."isDemo" = false AND o2.available = true
+        ) >= 2
+      ORDER BY o."lastCheckedAt" ASC NULLS FIRST
+      LIMIT ${fetchLimit}
+    `;
+  } else if (currentTier === "longtail") {
+    // Prioriza primero cualquier oferta disponible con >=7 días sin revisar (anti-inanición).
+    rows = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT o.id
+      FROM "ProductOffer" o
+      JOIN "Product" p ON p.id = o."productId"
+      WHERE o."storeId" = ANY(${storeIds}::uuid[])
+        AND o."isDemo" = false AND o.available = true AND o."externalId" IS NOT NULL
+        AND p."deletedAt" IS NULL AND p."isDemo" = false
+        AND (o."lastCheckedAt" IS NULL OR o."lastCheckedAt" < ${cutoff})
+      ORDER BY
+        CASE WHEN o."lastCheckedAt" IS NULL OR o."lastCheckedAt" < ${starvationCutoff} THEN 0 ELSE 1 END,
+        o."lastCheckedAt" ASC NULLS FIRST,
+        o."createdAt" ASC
+      LIMIT ${fetchLimit}
+    `;
+  } else {
+    rows = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT o.id
+      FROM "ProductOffer" o
+      JOIN "Product" p ON p.id = o."productId"
+      WHERE o."storeId" = ANY(${storeIds}::uuid[])
+        AND o."isDemo" = false AND o.available = false AND o."externalId" IS NOT NULL
+        AND o."consecutiveFailures" < 5
+        AND p."deletedAt" IS NULL AND p."isDemo" = false
+        AND (o."lastCheckedAt" IS NULL OR o."lastCheckedAt" < ${cutoff})
+      ORDER BY o."lastCheckedAt" ASC NULLS FIRST
+      LIMIT ${fetchLimit}
+    `;
+  }
+
+  const excluded = new Set(excludeIds);
+  const out: string[] = [];
+  for (const row of rows) {
+    if (!excluded.has(row.id)) {
+      out.push(row.id);
+      if (out.length >= take) break;
+    }
+  }
+  return out;
+}
+
+async function selectDueOfferIds(
+  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  storeIds: string[],
+  tier: RefreshTier,
+  limit: number,
+  nowMs: number,
+): Promise<{ ids: string[]; byTier: Record<ConcreteRefreshTier, number> }> {
+  const byTier: Record<ConcreteRefreshTier, number> = { hot: 0, comparable: 0, longtail: 0, recovery: 0 };
+  if (storeIds.length === 0 || limit <= 0) return { ids: [], byTier };
+
+  if (tier !== "all") {
+    const ids = await queryTierDueIds(prisma, storeIds, tier, limit, [], nowMs);
+    byTier[tier] = ids.length;
+    return { ids, byTier };
+  }
+
+  const picked: string[] = [];
+  const quotas = allocateTierQuotas(limit);
+  const exhausted = new Set<ConcreteRefreshTier>();
+
+  // Pasada 1: cuota reservada garantizada por tier (ningún tier queda relegado).
+  for (const currentTier of TIER_ORDER) {
+    const quota = quotas[currentTier];
+    if (quota <= 0) continue;
+    const ids = await queryTierDueIds(prisma, storeIds, currentTier, quota, picked, nowMs);
+    picked.push(...ids);
+    byTier[currentTier] += ids.length;
+    if (ids.length < quota) exhausted.add(currentTier);
+  }
+
+  // Pasada 2: spillover para aprovechar cupos libres sin desperdiciar el lote.
+  for (const currentTier of TIER_ORDER) {
+    const remaining = limit - picked.length;
+    if (remaining <= 0) break;
+    if (exhausted.has(currentTier)) continue;
+    const ids = await queryTierDueIds(prisma, storeIds, currentTier, remaining, picked, nowMs);
+    picked.push(...ids);
+    byTier[currentTier] += ids.length;
+  }
+
+  return { ids: picked, byTier };
+}
+
+// Llamado por el cron o worker dedicado. Refresca ofertas no-demo por prioridad
+// progresiva con cuotas anti-inanición (hot → comparable → longtail → recovery),
+// lock anti-superposición, intercalado por tienda y tope de tiempo/concurrencia.
+export async function snapshotCurrentPrices(
+  options: SnapshotOptions = {},
+): Promise<SnapshotResult> {
   const prisma = getPrismaClient();
+  const tier: RefreshTier = options.tier ?? "all";
+  const defaultLimit = Number(process.env.REFRESH_BATCH_LIMIT ?? 120) || 120;
+  const limit = Math.min(500, Math.max(1, options.limit ?? defaultLimit));
+  const defaultConcurrency = Number(process.env.REFRESH_CONCURRENCY ?? 4) || 4;
+  const concurrency = Math.min(10, Math.max(1, options.concurrency ?? defaultConcurrency));
+  const defaultMaxMs = Number(process.env.REFRESH_MAX_DURATION_MS ?? 45_000) || 45_000;
+  const maxDurationMs = Math.min(600_000, Math.max(5_000, options.maxDurationMs ?? defaultMaxMs));
 
   if (!prisma) {
-    return { status: "database_unavailable", processed: 0, updated: 0, errors: 0, outliers: 0 };
+    return { status: "database_unavailable", tier, processed: 0, updated: 0, errors: 0, outliers: 0 };
   }
 
   const jobStart = Date.now();
+  const deadline = jobStart + maxDurationMs;
+
+  if (!options.bypassLock) {
+    const maxRunsPerDay = Math.min(
+      480,
+      Math.max(1, Number(process.env.REFRESH_MAX_RUNS_PER_DAY ?? DEFAULT_REFRESH_MAX_RUNS_PER_DAY) || DEFAULT_REFRESH_MAX_RUNS_PER_DAY),
+    );
+    const lockSeconds = Math.max(60, Math.ceil(maxDurationMs / 1000) + 15);
+    const permit = await acquireCronRunGuard({
+      enabled: true,
+      jobName: "refresh-prices-lock",
+      maxRunsPerDay,
+      minIntervalSeconds: lockSeconds,
+    });
+    if (!permit.allowed && permit.reason !== "guard_unavailable") {
+      return {
+        status: "skipped",
+        reason: permit.reason === "budget_exhausted" ? "daily_budget_exhausted" : "cooldown",
+        tier,
+        processed: 0,
+        updated: 0,
+        errors: 0,
+        outliers: 0,
+      };
+    }
+
+    // Respaldo de lock en PostgreSQL (evita solapamientos aun sin Upstash) y
+    // recuperación automática de corridas trabadas > 15 min.
+    try {
+      const staleBefore = new Date(jobStart - STALE_REFRESH_LOCK_MS);
+      await prisma.scrapeJob.updateMany({
+        where: { action: "refreshPrices", status: "running", startedAt: { lt: staleBefore } },
+        data: { status: "error", finishedAt: new Date(jobStart) },
+      });
+      const activeJob = await prisma.scrapeJob.findFirst({
+        where: { action: "refreshPrices", status: "running", startedAt: { gte: staleBefore } },
+        select: { id: true },
+      });
+      if (activeJob) {
+        return {
+          status: "skipped",
+          reason: "already_running",
+          tier,
+          processed: 0,
+          updated: 0,
+          errors: 0,
+          outliers: 0,
+        };
+      }
+    } catch (error) {
+      logger.warn("Unable to check refreshPrices DB lock.", {
+        error,
+        route: "priceSnapshotService.snapshotCurrentPrices",
+      });
+    }
+  }
+
   let job: { id: string } | null = null;
 
   try {
@@ -255,146 +944,172 @@ export async function snapshotCurrentPrices(): Promise<SnapshotResult> {
   }
 
   try {
-    // Tiendas con provider real (MercadoLibre + VTEX). Routeamos cada oferta
-    // a su provider para refrescar el precio.
-    const providerSlugs = Array.from(providerByStoreSlug.keys());
+    const providerSlugs = Array.from(providerByStoreSlug.keys()).filter((slug) =>
+      process.env.WEB_DISCOVERY_DISABLED !== "true" || !webProviders.some((p) => p.name === slug),
+    );
     const stores = await prisma.store.findMany({
-      where: { slug: { in: providerSlugs }, deletedAt: null },
+      where: { slug: { in: providerSlugs }, deletedAt: null, active: true, isDemo: false },
     });
     const storeIdToSlug = new Map(stores.map((store) => [store.id, store.slug]));
-    // Tiendas auto-bloqueadas por el monitor (p. ej. 403 repetidos): se saltean
-    // hasta que expire blockedUntil.
     const now = Date.now();
     const blockedStoreIds = new Set(
       stores.filter((store) => store.blockedUntil && store.blockedUntil.getTime() > now).map((store) => store.id),
     );
+    const eligibleStoreIds = stores
+      .filter((store) => !blockedStoreIds.has(store.id))
+      .map((store) => store.id);
 
-    if (stores.length === 0) {
+    if (eligibleStoreIds.length === 0) {
       await finalizeJob(prisma, job, jobStart, "no_offers", 0, 0, 0, 0);
-      return { status: "no_offers", processed: 0, updated: 0, errors: 0, outliers: 0 };
+      return { status: "no_offers", tier, processed: 0, updated: 0, errors: 0, outliers: 0 };
     }
 
-    const offers = await prisma.productOffer.findMany({
-      orderBy: [{ lastCheckedAt: "asc" }, { createdAt: "asc" }],
-      take: 500,
-      where: {
-        storeId: { in: stores.map((store) => store.id) },
-        isDemo: false,
-        available: true,
-        externalId: { not: null },
-        product: { deletedAt: null },
-      },
+    const { ids: dueIds, byTier } = await selectDueOfferIds(prisma, eligibleStoreIds, tier, limit, now);
+    if (dueIds.length === 0) {
+      await finalizeJob(prisma, job, jobStart, "no_offers", 0, 0, 0, 0, { tier, byTier });
+      return { status: "no_offers", tier, byTier, processed: 0, updated: 0, errors: 0, outliers: 0 };
+    }
+
+    const rawOffers = await prisma.productOffer.findMany({
+      where: { id: { in: dueIds } },
     });
+    const orderRank = new Map(dueIds.map((id, i) => [id, i]));
+    rawOffers.sort((a, b) => (orderRank.get(a.id) ?? 0) - (orderRank.get(b.id) ?? 0));
+    const offers = interleaveByStore(rawOffers);
 
-    if (offers.length === 0) {
-      await finalizeJob(prisma, job, jobStart, "no_offers", 0, 0, 0, 0);
-      return { status: "no_offers", processed: 0, updated: 0, errors: 0, outliers: 0 };
-    }
-
+    let processed = 0;
     let updated = 0;
     let errors = 0;
     let outliers = 0;
-    const windowStart = new Date(Date.now() - 4 * 60 * 60 * 1000);
+    let stoppedByBudget = false;
+    const changedWindowStart = new Date(now - 4 * 60 * 60 * 1000);
+    const unchangedDayStart = new Date(
+      Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate()),
+    );
 
-    for (const offer of offers) {
-      try {
-        // Tienda auto-bloqueada en DB: saltear sin reintentar ni contar error.
-        if (blockedStoreIds.has(offer.storeId)) {
-          continue;
+    let cursor = 0;
+    const processOne = async () => {
+      while (cursor < offers.length) {
+        if (Date.now() >= deadline) {
+          stoppedByBudget = true;
+          return;
         }
+        const offer = offers[cursor++];
+        processed += 1;
+        try {
+          if (blockedStoreIds.has(offer.storeId)) continue;
+          const storeSlug = storeIdToSlug.get(offer.storeId);
+          const provider = storeSlug ? providerByStoreSlug.get(storeSlug) : undefined;
+          if (!provider) {
+            errors += 1;
+            continue;
+          }
+          if (provider.blocked) {
+            await prisma.productOffer.update({
+              where: { id: offer.id },
+              data: { available: false, lastCheckedAt: new Date() },
+            });
+            continue;
+          }
 
-        const storeSlug = storeIdToSlug.get(offer.storeId);
-        const provider = storeSlug ? providerByStoreSlug.get(storeSlug) : undefined;
+          const currentPrice = await provider.getCurrentPrice({
+            externalId: offer.externalId ?? undefined,
+            lastKnownPrice: Number(offer.price),
+            url: offer.productUrl,
+          });
 
-        if (!provider) {
-          errors += 1;
-          continue;
-        }
+          if (!currentPrice) {
+            errors += 1;
+            const nextFailures = (offer.consecutiveFailures ?? 0) + 1;
+            await prisma.productOffer.update({
+              where: { id: offer.id },
+              data: {
+                consecutiveFailures: nextFailures,
+                lastError: "Sin respuesta válida del proveedor.",
+                ...(nextFailures >= 5 ? { available: false, lastCheckedAt: new Date() } : { lastCheckedAt: new Date() }),
+              },
+            });
+            continue;
+          }
 
-        // Provider bloqueado por código (p. ej. Frávega con 403): bloqueo
-        // PERMANENTE, así que marcamos la oferta no disponible (no vuelve sola)
-        // para que no cuente como "viva" en el scorecard. Distinto del skip de
-        // blockedStoreIds (blockedUntil), que es temporal y sí debe volver.
-        if (provider.blocked) {
+          if (!currentPrice.available) {
+            await prisma.productOffer.update({
+              where: { id: offer.id },
+              data: { available: false, lastCheckedAt: currentPrice.lastCheckedAt },
+            });
+            updated += 1;
+            continue;
+          }
+
+          const lastPriceNumber = Number(offer.price);
+          if (isOutlier(currentPrice.price, lastPriceNumber)) {
+            outliers += 1;
+            await prisma.providerLog.create({
+              data: {
+                storeId: offer.storeId,
+                provider: storeSlug ?? "unknown",
+                action: "cron.outlierDetected",
+                status: "skipped",
+                errorMessage: `Precio sospechoso ${currentPrice.price} vs último ${lastPriceNumber} (offer ${offer.id}).`,
+              },
+            });
+            await prisma.productOffer.update({
+              where: { id: offer.id },
+              data: { lastCheckedAt: new Date() },
+            });
+            continue;
+          }
+
           await prisma.productOffer.update({
             where: { id: offer.id },
-            data: { available: false },
-          });
-          continue;
-        }
-
-        const currentPrice = await provider.getCurrentPrice({
-          externalId: offer.externalId ?? undefined,
-          lastKnownPrice: Number(offer.price),
-          url: offer.productUrl,
-        });
-
-        if (!currentPrice) {
-          errors += 1;
-          continue;
-        }
-
-        if (!currentPrice.available) {
-          await prisma.productOffer.update({
-            where: { id: offer.id },
             data: {
-              available: false,
-              lastCheckedAt: currentPrice.lastCheckedAt,
-            },
-          });
-          updated += 1;
-          continue;
-        }
-
-        const lastPriceNumber = Number(offer.price);
-        const outlier = isOutlier(currentPrice.price, lastPriceNumber);
-
-        if (outlier) {
-          outliers += 1;
-          await prisma.providerLog.create({
-            data: {
-              storeId: offer.storeId,
-              provider: storeSlug ?? "unknown",
-              action: "cron.outlierDetected",
-              status: "skipped",
-              errorMessage: `Precio sospechoso ${currentPrice.price} vs último ${lastPriceNumber} (offer ${offer.id}).`,
-            },
-          });
-          continue;
-        }
-
-        await prisma.productOffer.update({
-          where: { id: offer.id },
-          data: {
-            price: currentPrice.price,
-            available: currentPrice.available,
-            lastCheckedAt: currentPrice.lastCheckedAt,
-          },
-        });
-
-        const existingInWindow = await prisma.priceHistory.findFirst({
-          where: { offerId: offer.id, recordedAt: { gte: windowStart }, isDemo: false },
-        });
-
-        if (!existingInWindow) {
-          await prisma.priceHistory.create({
-            data: {
-              productId: offer.productId,
-              storeId: offer.storeId,
-              offerId: offer.id,
               price: currentPrice.price,
-              currency: currentPrice.currency,
-              source: `${storeSlug}-cron`,
-              isDemo: false,
+              ...(currentPrice.listPrice !== undefined ? { listPrice: currentPrice.listPrice } : {}),
+              ...(currentPrice.cashPrice !== undefined ? { cashPrice: currentPrice.cashPrice } : {}),
+              ...(currentPrice.transferPrice !== undefined ? { transferPrice: currentPrice.transferPrice } : {}),
+              ...(currentPrice.installmentsCount !== undefined ? { installmentsCount: currentPrice.installmentsCount } : {}),
+              ...(currentPrice.installmentAmount !== undefined ? { installmentAmount: currentPrice.installmentAmount } : {}),
+              ...(currentPrice.installmentsInterestFree !== undefined ? { installmentsInterestFree: currentPrice.installmentsInterestFree } : {}),
+              ...(currentPrice.totalFinancedPrice !== undefined ? { totalFinancedPrice: currentPrice.totalFinancedPrice } : {}),
+              available: currentPrice.available,
+              lastCheckedAt: currentPrice.lastCheckedAt,
+              consecutiveFailures: 0,
+              lastError: null,
             },
           });
-        }
 
-        updated += 1;
-      } catch {
-        errors += 1;
+          // Si el precio no cambió, basta 1 captura por día UTC para el índice;
+          // si cambió, se permite registrar tras 4 horas.
+          const priceChanged = Math.abs(currentPrice.price - lastPriceNumber) >= 0.01;
+          const windowStart = priceChanged ? changedWindowStart : unchangedDayStart;
+          const existingInWindow = await prisma.priceHistory.findFirst({
+            where: { offerId: offer.id, recordedAt: { gte: windowStart }, isDemo: false },
+            select: { id: true },
+          });
+
+          if (!existingInWindow) {
+            await prisma.priceHistory.create({
+              data: {
+                productId: offer.productId,
+                storeId: offer.storeId,
+                offerId: offer.id,
+                price: currentPrice.price,
+                currency: currentPrice.currency,
+                source: `${storeSlug}-cron`,
+                isDemo: false,
+              },
+            });
+          }
+
+          updated += 1;
+        } catch (error) {
+          if (error instanceof MerchantCooldown) continue;
+          errors += 1;
+        }
       }
-    }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(concurrency, offers.length) }, () => processOne()));
 
     try {
       await prisma.providerLog.create({
@@ -404,8 +1119,10 @@ export async function snapshotCurrentPrices(): Promise<SnapshotResult> {
           status: errors > 0 && updated === 0 ? "failed" : "success",
           errorMessage:
             errors > 0
-              ? `${errors} errores de ${offers.length} ofertas procesadas.`
-              : null,
+              ? `tier=${tier}: ${errors} errores de ${processed} ofertas procesadas.`
+              : stoppedByBudget
+                ? `tier=${tier}: detenido por tope de tiempo tras ${processed}/${offers.length} ofertas.`
+                : null,
         },
       });
     } catch (error) {
@@ -415,16 +1132,22 @@ export async function snapshotCurrentPrices(): Promise<SnapshotResult> {
       });
     }
 
-    await finalizeJob(prisma, job, jobStart, "completed", offers.length, updated, errors, outliers);
+    await finalizeJob(prisma, job, jobStart, "completed", processed, updated, errors, outliers, {
+      tier,
+      byTier,
+      limit,
+      concurrency,
+      stoppedByBudget,
+    });
 
-    return { status: "completed", processed: offers.length, updated, errors, outliers };
+    return { status: "completed", tier, byTier, processed, updated, errors, outliers, stoppedByBudget };
   } catch (error) {
     logger.error("Unable to snapshot current prices.", {
       error,
       route: "priceSnapshotService.snapshotCurrentPrices",
     });
     await finalizeJob(prisma, job, jobStart, "error", 0, 0, 1, 0);
-    return { status: "error", processed: 0, updated: 0, errors: 1, outliers: 0 };
+    return { status: "error", tier, processed: 0, updated: 0, errors: 1, outliers: 0 };
   }
 }
 
@@ -437,6 +1160,7 @@ async function finalizeJob(
   updated: number,
   errors: number,
   outliers: number,
+  metadata?: Record<string, unknown>,
 ) {
   if (!job) return;
 
@@ -451,6 +1175,7 @@ async function finalizeJob(
         outliers,
         finishedAt: new Date(),
         durationMs: Date.now() - jobStart,
+        ...(metadata ? { metadata: metadata as never } : {}),
       },
     });
   } catch (error) {

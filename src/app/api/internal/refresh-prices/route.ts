@@ -3,10 +3,21 @@ import {
   cronUnauthorizedResponse,
   noStoreHeaders,
 } from "@/lib/cronAuth";
-import { snapshotCurrentPrices } from "@/services/priceSnapshotService";
+import {
+  snapshotCurrentPrices,
+  type RefreshTier,
+} from "@/services/priceSnapshotService";
 import { compactPriceHistory } from "@/services/priceCompactionService";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+function parseTier(raw: string | null): RefreshTier {
+  if (raw === "hot" || raw === "comparable" || raw === "longtail" || raw === "recovery" || raw === "all") {
+    return raw;
+  }
+  return "all";
+}
 
 async function handleRefreshPrices(request: Request) {
   const authorization = authorizeCronRequest(request);
@@ -15,8 +26,22 @@ async function handleRefreshPrices(request: Request) {
     return cronUnauthorizedResponse(authorization);
   }
 
-  const result = await snapshotCurrentPrices();
-  const compaction = await compactPriceHistory();
+  const url = new URL(request.url);
+  const tier = parseTier(url.searchParams.get("tier"));
+  const rawLimit = Number(url.searchParams.get("limit") ?? "");
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(500, Math.floor(rawLimit)) : undefined;
+  const rawMaxMs = Number(url.searchParams.get("maxMs") ?? "");
+  const maxDurationMs =
+    Number.isFinite(rawMaxMs) && rawMaxMs > 0
+      ? Math.min(55_000, Math.max(5_000, Math.floor(rawMaxMs)))
+      : undefined;
+  const skipCompaction = url.searchParams.get("skipCompaction") === "1";
+
+  const result = await snapshotCurrentPrices({ tier, limit, maxDurationMs });
+  const compaction =
+    !skipCompaction && result.status === "completed"
+      ? await compactPriceHistory()
+      : { status: "skipped" as const, reason: skipCompaction ? "requested" : `refresh_${result.status}` };
 
   const body = { ...result, compaction };
 

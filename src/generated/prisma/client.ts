@@ -191,3 +191,18 @@ export type BankPromoBotSource = Prisma.BankPromoBotSourceModel
  * 
  */
 export type ApiKey = Prisma.ApiKeyModel
+/**
+ * Model SearchSynonym
+ * 
+ */
+export type SearchSynonym = Prisma.SearchSynonymModel
+/**
+ * Model DiscoveredMerchant
+ * 
+ */
+export type DiscoveredMerchant = Prisma.DiscoveredMerchantModel
+/**
+ * Model DiscoveryJob
+ * 
+ */
+export type DiscoveryJob = Prisma.DiscoveryJobModel

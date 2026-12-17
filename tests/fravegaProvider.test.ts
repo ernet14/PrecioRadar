@@ -169,8 +169,8 @@ test("the real Fravega provider is blocked and does not hit the network", async 
 });
 
 test("vtex registry exposes the expected AR stores", () => {
-  const names = vtexProviders.map((p) => p.name).sort();
-  assert.deepEqual(names, [
+  const names = new Set(vtexProviders.map((p) => p.name));
+  const legacyExpected = [
     "carrefour",
     "cetrogar",
     "coppel",
@@ -188,7 +188,15 @@ test("vtex registry exposes the expected AR stores", () => {
     "portsaid",
     "sportotal",
     "vea",
-  ]);
+  ];
+  for (const slug of legacyExpected) {
+    assert.ok(names.has(slug), `missing legacy VTEX store: ${slug}`);
+  }
+  for (const slug of ["provinciacompras", "pardo", "castillo", "diamondcomputacion", "samsungar", "whirlpool"]) {
+    assert.ok(names.has(slug), `missing verified new VTEX store: ${slug}`);
+  }
+  assert.ok(!names.has("sporting"), "robots_blocked store sporting must not be in vtexProviders");
+  assert.ok(names.size >= 59, `expected >= 59 VTEX stores, got ${names.size}`);
 });
 
 test("resolves a Fravega product URL through productId", async () => {

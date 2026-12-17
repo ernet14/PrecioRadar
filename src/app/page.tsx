@@ -268,7 +268,7 @@ export default async function Home() {
                   className="mt-5 border-white/10 bg-white p-4 shadow-[0_28px_70px_-12px_rgba(8,11,30,0.6)] sm:mt-8"
                 >
                   <SearchForm
-                    helperText="Los resultados reales y de demostración están identificados."
+                    helperText="Buscá por modelo o pegá un enlace para comparar precios de distintas tiendas."
                     id="home-search"
                   />
                   <div className="mt-4 flex flex-wrap gap-2">

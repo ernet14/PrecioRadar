@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getCanonicalProductKey, getPhoneCanonicalKey, normalizeEan } from "../src/lib/utils/text";
+import {
+  areVariantSpecsCompatible,
+  extractVariantSpecs,
+  getCanonicalProductKey,
+  getPhoneCanonicalKey,
+  groupByConsistentVariant,
+  normalizeEan,
+} from "../src/lib/utils/text";
 
 test("EAN agrupa el mismo producto aunque el título y la marca difieran", () => {
   const carrefour = getCanonicalProductKey({
@@ -153,4 +160,162 @@ test("ignora dígitos puros y letras puras como SKU", () => {
     getCanonicalProductKey({ name: "Monitor Ultrawide 2024", brand: "Dell" }),
     null,
   );
+});
+
+test("Gigabyte i7-13620H: no usa el procesador como SKU y separa variantes de 1 TB, 1,5 TB, RAM y GPU", () => {
+  const variants = [
+    {
+      name: "Notebook Gigabyte Gaming A16 i7-13620H 32GB 1TB RTX 5070",
+      brand: "Gigabyte",
+      ean: "810162142902-32-1000",
+      storeSlug: "oncity",
+    },
+    {
+      name: "Notebook Gigabyte Gaming A16 i7-13620H 32GB 1.5TB RTX 5070",
+      brand: "Gigabyte",
+      ean: "810162142902-32-1500",
+      storeSlug: "oncity",
+    },
+    {
+      name: "Notebook Gigabyte Gaming A16 i7-13620H 64GB 1TB RTX 5070",
+      brand: "Gigabyte",
+      ean: "810162142902-64-1000",
+      storeSlug: "oncity",
+    },
+    {
+      name: "Notebook Gigabyte Gaming A16 i7-13620H 32GB 1TB RTX 5060",
+      brand: "Gigabyte",
+      ean: "810162142926-32-1000",
+      storeSlug: "oncity",
+    },
+  ];
+
+  for (const variant of variants) {
+    assert.equal(normalizeEan(variant.ean), null);
+    assert.equal(getCanonicalProductKey(variant), null);
+  }
+
+  const specs1tb = extractVariantSpecs(variants[0].name);
+  const specs15tb = extractVariantSpecs(variants[1].name);
+  const specs64gb = extractVariantSpecs(variants[2].name);
+  const specs5060 = extractVariantSpecs(variants[3].name);
+
+  assert.equal(specs1tb.storageGb, 1000);
+  assert.equal(specs15tb.storageGb, 1500);
+  assert.equal(specs1tb.ramGb, 32);
+  assert.equal(specs64gb.ramGb, 64);
+  assert.equal(specs1tb.gpu, "rtx5070");
+  assert.equal(specs5060.gpu, "rtx5060");
+  assert.equal(areVariantSpecsCompatible(specs1tb, specs15tb), false);
+  assert.equal(areVariantSpecsCompatible(specs1tb, specs64gb), false);
+  assert.equal(areVariantSpecsCompatible(specs1tb, specs5060), false);
+
+  const groups = groupByConsistentVariant(variants, (item) => item);
+  assert.equal(groups.length, 4);
+  assert.equal(new Set(groups.map((group) => group.slug)).size, 4);
+});
+
+test("ignora tokens de almacenamiento, GPU y familias de chasis como SKU (SSD512GB, RTX5070, 15ARP9, 15AMN8)", () => {
+  assert.equal(
+    getCanonicalProductKey({
+      name: "Notebook Lenovo 15.6 Loq i5-12450HX 24GB SSD512GB RTX4050 W11H",
+      brand: "Lenovo",
+      ean: "216261",
+    }),
+    null,
+  );
+  assert.equal(
+    getCanonicalProductKey({
+      name: "Notebook Lenovo Loq 15ARP9 R5-7235HS 16GB 1.5TB RTX 4050",
+      brand: "Lenovo",
+      ean: "199272184157-16-1500",
+    }),
+    null,
+  );
+  assert.equal(
+    getCanonicalProductKey({
+      name: "Placa de Video MSI RTX5070",
+      brand: "MSI",
+      ean: "215258",
+    }),
+    null,
+  );
+  assert.equal(
+    getCanonicalProductKey({
+      name: "Placa de Video 12GB MSI RTX5070 Ventus 2x OC",
+      brand: "MSI",
+      ean: "215258",
+    }),
+    "msi-rtx5070-ventus-2x-12gb-oc",
+  );
+});
+
+test("separa variantes 1 TB y 1,5 TB incluso si una tienda reutilizó el mismo EAN", () => {
+  const groups = groupByConsistentVariant(
+    [
+      {
+        name: "Notebook Gigabyte Gaming A16 i7-13620H 32GB 1TB RTX 5070",
+        brand: "Gigabyte",
+        ean: "810162142902",
+        storeSlug: "oncity",
+      },
+      {
+        name: "Notebook Gigabyte Gaming A16 i7-13620H 32GB 1,5TB RTX 5070",
+        brand: "Gigabyte",
+        ean: "810162142902",
+        storeSlug: "cetrogar",
+      },
+    ],
+    (item) => item,
+  );
+
+  assert.equal(groups.length, 2);
+  assert.notEqual(groups[0].slug, groups[1].slug);
+});
+
+test("agrupa el mismo producto en dos tiendas cuando hay EAN o SKU confiable y specs compatibles", () => {
+  const groups = groupByConsistentVariant(
+    [
+      {
+        name: "Notebook Lenovo IPSlim 3 15ABR8 15.6 R7 8/512GB W11 FHD",
+        brand: "Lenovo",
+        ean: "199275047121",
+        storeSlug: "cetrogar",
+      },
+      {
+        name: 'Notebook Lenovo Ips 3 15abr8 R7 5825u 15.6" 8/512gb',
+        brand: "LENOVO",
+        ean: "199275047121",
+        storeSlug: "naldo",
+      },
+    ],
+    (item) => item,
+  );
+
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].slug, "ean-199275047121");
+  assert.equal(groups[0].items.length, 2);
+});
+
+test("no agrupa entre dos tiendas distintas cuando solo coincide un nombre genérico sin EAN ni SKU", () => {
+  const groups = groupByConsistentVariant(
+    [
+      {
+        name: "Notebook Lenovo",
+        brand: "Lenovo",
+        ean: null,
+        storeSlug: "coppel",
+      },
+      {
+        name: "Notebook Lenovo",
+        brand: "Lenovo",
+        ean: null,
+        storeSlug: "naldo",
+      },
+    ],
+    (item) => item,
+  );
+
+  assert.equal(groups.length, 2);
+  assert.notEqual(groups[0].slug, groups[1].slug);
 });

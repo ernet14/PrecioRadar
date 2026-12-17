@@ -1,11 +1,22 @@
+import { webProviders } from "./webProviders";
+import { createWooCommerceProvider } from "@/providers/stores/woocommerceProvider";
+import { createShopifyProvider } from "@/providers/stores/shopifyProvider";
+import { createTiendanubeProvider } from "@/providers/stores/tiendanubeProvider";
+import { storeRegistry } from "@/providers/stores/registry";
 import { mercadoLibreProvider } from "@/providers/stores/mercadoLibreProvider";
 import { vtexProviders } from "@/providers/stores/vtexStores";
 import type { StoreProvider } from "@/providers/stores/types";
 
 export { mercadoLibreProvider } from "@/providers/stores/mercadoLibreProvider";
 export { mockProvider } from "@/providers/stores/mockProvider";
-// Tiendas reales sobre VTEX (Frávega, Cetrogar, Naldo, OnCity, Easy, Coppel,
-// Carrefour, Jumbo, Vea, Día). `vtexProviders` es el array que consume searchService.
+export {
+  storeRegistry,
+  registryBySlug,
+  getStoreRegistrySummary,
+  selectActiveStoreSlugs,
+  inferRelevantVerticals,
+  getRegisteredStoreHosts,
+} from "@/providers/stores/registry";
 export {
   vtexProviders,
   fravegaProvider,
@@ -19,15 +30,63 @@ export {
   veaProvider,
   diaProvider,
 } from "@/providers/stores/vtexStores";
-// ETAPA 1: providers stub (megatone, musimundo, temu, tiendamia) quedan fuera del
-// barrel hasta tener integración real. Megatone/Musimundo no exponen VTEX público.
+export { createWooCommerceProvider } from "@/providers/stores/woocommerceProvider";
+export { createShopifyProvider } from "@/providers/stores/shopifyProvider";
+export { createTiendanubeProvider } from "@/providers/stores/tiendanubeProvider";
 
-// Todos los providers con datos reales (MercadoLibre + VTEX) y el índice por
-// store slug que usa el cron de refresh-prices para rutear cada oferta.
-export const realProviders: StoreProvider[] = [mercadoLibreProvider, ...vtexProviders];
+export const wooCommerceProviders: StoreProvider[] = storeRegistry
+  .filter((entry) => entry.platform === "woocommerce" && entry.status === "active")
+  .map((entry) =>
+    createWooCommerceProvider({
+      slug: entry.slug,
+      name: entry.name,
+      baseUrl: entry.baseUrl,
+      crawlDelaySeconds: entry.crawlDelaySeconds,
+      searchDisallowedByRobots: entry.searchDisallowedByRobots,
+    }),
+  );
+
+export const shopifyProviders: StoreProvider[] = storeRegistry
+  .filter((entry) => entry.platform === "shopify" && entry.status === "active")
+  .map((entry) =>
+    createShopifyProvider({
+      slug: entry.slug,
+      name: entry.name,
+      baseUrl: entry.baseUrl,
+    }),
+  );
+
+export const tiendanubeProviders: StoreProvider[] = storeRegistry
+  .filter((entry) => entry.platform === "tiendanube" && entry.status !== "blocked")
+  .map((entry) =>
+    createTiendanubeProvider({
+      slug: entry.slug,
+      name: entry.name,
+      baseUrl: entry.baseUrl,
+      crawlDelaySeconds: entry.crawlDelaySeconds,
+    }),
+  );
+
+// Todos los providers con datos reales (MercadoLibre + VTEX + WooCommerce + Shopify + Tiendanube + Schema.org HTML)
+// y el índice por store slug que usan búsqueda y crons.
+export const realProviders: StoreProvider[] = [
+  mercadoLibreProvider,
+  ...vtexProviders,
+  ...wooCommerceProviders,
+  ...shopifyProviders,
+  ...tiendanubeProviders,
+  ...webProviders,
+];
 export const providerByStoreSlug = new Map(
   realProviders.map((provider) => [provider.name, provider]),
 );
+
+// Proveedores que exponen búsqueda por catálogo API JSON (VTEX, WooCommerce, Shopify).
+export const catalogApiProviders: StoreProvider[] = [
+  ...vtexProviders,
+  ...wooCommerceProviders,
+  ...shopifyProviders,
+];
 
 export type {
   ProviderPrice,

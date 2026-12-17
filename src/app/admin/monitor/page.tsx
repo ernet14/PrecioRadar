@@ -1,7 +1,13 @@
 import type { Metadata } from "next";
 import { Container } from "@/components/layout/Container";
 import { Card } from "@/components/ui/Card";
-import { getMonitorData, type MonitorEvent, type MonitorJob } from "@/services/monitorService";
+import {
+  getEngineTelemetry,
+  getMonitorData,
+  type EngineTelemetry,
+  type MonitorEvent,
+  type MonitorJob,
+} from "@/services/monitorService";
 import { computePriceIndex, type PriceIndexResult } from "@/services/priceIndexService";
 import {
   computeBnaDataRadar,
@@ -556,9 +562,182 @@ function BnaRadarCard({ radar }: { radar: DataRadarResult | null }) {
   );
 }
 
+function fmtBytes(bytes: number | null) {
+  if (bytes === null || !Number.isFinite(bytes)) return "—";
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function EngineTelemetrySection({ telemetry }: { telemetry: EngineTelemetry }) {
+  const { distribution, storeRegistry, learning, discoveryQueue } = telemetry;
+  const totalQueued =
+    (discoveryQueue?.byStatus.pending ?? 0) +
+    (discoveryQueue?.byStatus.running ?? 0) +
+    (discoveryQueue?.byStatus.failed ?? 0);
+
+  return (
+    <section className="space-y-4">
+      <Card className="border-indigo-200 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-slate-950">
+              Motor de búsqueda v2 · Catálogo, tiendas y consumo
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Última captura real: {fmt(telemetry.lastCaptureAt)} · Último job exitoso: {fmt(telemetry.lastSuccessfulJobAt)}
+            </p>
+          </div>
+          <span
+            className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+              discoveryQueue?.enabled
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-slate-200 bg-slate-100 text-slate-600"
+            }`}
+          >
+            Cola de descubrimiento: {discoveryQueue?.enabled ? "activa" : "desactivada"} ·{" "}
+            hoy {discoveryQueue?.executedToday ?? 0}/{discoveryQueue?.dailyBudget ?? 20} tareas ({totalQueued} pendientes)
+          </span>
+        </div>
+
+        {((telemetry.activeOffers > 0 && telemetry.refreshRuns24h === 0) ||
+          telemetry.dueByTier.starved7d >= 100 ||
+          (discoveryQueue?.enabled && (discoveryQueue.failedToday ?? 0) > 0 && (discoveryQueue.completedToday ?? 0) === 0)) ? (
+          <div
+            role="alert"
+            className="mt-4 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+          >
+            <strong className="font-semibold">Alerta de automatización:</strong>{" "}
+            {telemetry.activeOffers > 0 && telemetry.refreshRuns24h === 0
+              ? "0 corridas de refresh-prices en las últimas 24 h (verificá GitHub Actions y el secret CRON_SECRET). "
+              : null}
+            {telemetry.dueByTier.starved7d >= 100
+              ? `${telemetry.dueByTier.starved7d} ofertas activas llevan 7+ días sin revisar. `
+              : null}
+            {discoveryQueue?.enabled && (discoveryQueue.failedToday ?? 0) > 0 && (discoveryQueue.completedToday ?? 0) === 0
+              ? `Discovery falló ${discoveryQueue.failedToday} tarea(s) hoy con 0 completadas.`
+              : null}
+          </div>
+        ) : null}
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <StatTile label="Productos reales" value={telemetry.realProducts.toLocaleString("es-AR")} />
+          <StatTile label="Ofertas activas" value={telemetry.activeOffers.toLocaleString("es-AR")} />
+          <StatTile
+            label="Altas / capturas (24h)"
+            value={`+${telemetry.productsAdded24h} · ${telemetry.captures24h.toLocaleString("es-AR")}`}
+            tone={telemetry.captures24h > 0 ? "good" : "warn"}
+          />
+          <StatTile
+            label="Tamaño PostgreSQL"
+            value={fmtBytes(telemetry.dbSizeBytes)}
+            tone={telemetry.dbSizeBytes && telemetry.dbSizeBytes > 400 * 1024 * 1024 ? "warn" : "neutral"}
+          />
+          <StatTile
+            label="Comparables (≥2 tiendas)"
+            value={`${distribution.comparableRate}% (${distribution.twoStores + distribution.threePlusStores})`}
+            tone={distribution.comparableRate >= 35 ? "good" : "neutral"}
+          />
+          <StatTile
+            label="1 / 2 / 3+ tiendas"
+            value={`${distribution.oneStore} / ${distribution.twoStores} / ${distribution.threePlusStores}`}
+          />
+          <StatTile
+            label="Tiendas en registro"
+            value={`${storeRegistry.activeCount} act · ${storeRegistry.partialCount} parc · ${storeRegistry.blockedCount + storeRegistry.robotsBlockedCount} bloq`}
+            tone="good"
+          />
+          <StatTile
+            label="Tiendas con error / bloq. DB"
+            value={`${telemetry.storesWithErrors24h.length} / ${telemetry.blockedStoresCount}`}
+            tone={telemetry.blockedStoresCount > 0 || telemetry.storesWithErrors24h.length > 0 ? "warn" : "good"}
+          />
+          <StatTile
+            label="Ofertas refrescadas (24h)"
+            value={`${telemetry.offersUpdated24h.toLocaleString("es-AR")} (${telemetry.refreshRuns24h} corr.)`}
+            tone={telemetry.offersUpdated24h > 0 ? "good" : "warn"}
+          />
+          <StatTile
+            label="Vencidas (hot/comp/+7d)"
+            value={`${telemetry.dueByTier.hot} / ${telemetry.dueByTier.comparable} / ${telemetry.dueByTier.starved7d}`}
+            tone={telemetry.dueByTier.starved7d >= 100 ? "warn" : "neutral"}
+          />
+          <StatTile
+            label="Brave Search API"
+            value={
+              telemetry.braveSearch.disabled
+                ? "desactivado"
+                : telemetry.braveSearch.configured && telemetry.braveSearch.dailyLimit > 0
+                  ? `activo (${telemetry.braveSearch.dailyLimit}/día)`
+                  : telemetry.braveSearch.configured
+                    ? "cupo 0/día"
+                    : "sin clave"
+            }
+            tone={telemetry.braveSearch.configured && telemetry.braveSearch.dailyLimit > 0 && !telemetry.braveSearch.disabled ? "good" : "neutral"}
+          />
+          <StatTile
+            label="Actualizadas por cron (24h)"
+            value={telemetry.refreshUpdatedSum24h.toLocaleString("es-AR")}
+          />
+        </div>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-3">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs">
+            <h3 className="font-semibold text-slate-800">Búsquedas sin resultados (30d)</h3>
+            {learning && learning.zeroResults.length > 0 ? (
+              <ul className="mt-2 space-y-1 text-slate-600">
+                {learning.zeroResults.slice(0, 8).map((row) => (
+                  <li className="flex items-center justify-between gap-2" key={row.query}>
+                    <span className="truncate">{row.query}</span>
+                    <span className="font-mono font-semibold text-slate-800">{row.count}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-slate-500">Sin registros todavía.</p>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs">
+            <h3 className="font-semibold text-slate-800">Más buscadas (30d)</h3>
+            {learning && learning.topSearched.length > 0 ? (
+              <ul className="mt-2 space-y-1 text-slate-600">
+                {learning.topSearched.slice(0, 8).map((row) => (
+                  <li className="flex items-center justify-between gap-2" key={row.query}>
+                    <span className="truncate">{row.query}</span>
+                    <span className="font-mono font-semibold text-slate-800">{row.count}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-slate-500">Sin registros todavía.</p>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs">
+            <h3 className="font-semibold text-slate-800">Comercios externos candidatos</h3>
+            {learning && learning.discoveredMerchants.length > 0 ? (
+              <ul className="mt-2 space-y-1 text-slate-600">
+                {learning.discoveredMerchants.slice(0, 8).map((m) => (
+                  <li className="flex items-center justify-between gap-2" key={m.host}>
+                    <span className="truncate font-mono">{m.host}</span>
+                    <span className="font-mono font-semibold text-slate-800">{m.seenCount}x</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-slate-500">Sin comercios externos nuevos detectados.</p>
+            )}
+          </div>
+        </div>
+      </Card>
+    </section>
+  );
+}
+
 export default async function MonitorPage() {
-  const [data, priceIndex, radarSnapshots, totalRadarSnapshots, phase3Readiness] = await Promise.all([
+  const [data, telemetry, priceIndex, radarSnapshots, totalRadarSnapshots, phase3Readiness] = await Promise.all([
     getMonitorData(),
+    getEngineTelemetry(),
     computePriceIndex(),
     listDataRadarSnapshots({ limit: 36 }),
     listDataRadarSnapshots({ limit: 90, scope: "total" }),
@@ -611,6 +790,8 @@ export default async function MonitorPage() {
             tone={data.suspicious.length > 0 ? "warn" : "good"}
           />
         </section>
+
+        {telemetry ? <EngineTelemetrySection telemetry={telemetry} /> : null}
 
         <section className="grid gap-4 lg:grid-cols-2">
           <Card className="border-rose-200 p-5">

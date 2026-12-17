@@ -4,6 +4,48 @@
 > proyecto versionado en el repo (distinto de la memoria cross-sesión del agente, que vive
 > fuera del repo).
 
+## 2026-12-17 — Fallo explícito sin `CRON_SECRET`, alerta visible y deduplicación intradía de discovery
+- `scheduled-automation.yml` ahora falla con `exit 1` si falta `CRON_SECRET` (manteniendo `AUTOMATION_PAUSED="true"` como pausa silenciosa), escribe `$GITHUB_STEP_SUMMARY` y abre/cierra automáticamente un issue deduplicado (`automation-alert`) en GitHub Issues sin exponer cuerpos de respuesta ni secretos en el repo público; `/admin/monitor` suma banner de alerta si hay 0 corridas en 24 h, `starved7d >= 100` o discovery fallando.
+- `enqueueDiscoveryJob` suma `skipIfCompletedSince` para que `seedDiscoveryJobs` no resetee jobs `done`/`failed`/`dead` del mismo día UTC (protegiendo el presupuesto diario de 20 tareas y el avance a nuevas tiendas), `maxCrawlPages` pasa a 20 y `discovery?action=both` no siembra si `DISCOVERY_QUEUE_ENABLED !== "true"`.
+
+## 2026-12-17 — Integración de Google y Brave (sin claves por defecto)
+- Google muestra su elemento oficial en una página independiente (`/buscar/google`) con CSP aislada y `noindex` solo si `NEXT_PUBLIC_GOOGLE_PSE_ID` está configurado al compilar; sin claves, `ExploreWeb` abre búsquedas públicas de Google y Brave orientadas a Argentina.
+- Search Console (`googleDemandService.ts`) queda opcional y apagado por defecto (`GSC_DEMAND_ENABLED=false`), solo lectura para Argentina, y prioriza como máximo 3 modelos (≤ 20 % del lote) en tandas automáticas de `/api/internal/densify` sin `offset` ni `limit`. Cada precio sigue proviniendo de una tienda verificada. Ver [google-y-brave.md](../google-y-brave.md).
+
+## 2026-12-17 — Scheduler en GitHub Actions, cuotas anti-inanición y alertas de estancamiento
+- Se eligió `.github/workflows/scheduled-automation.yml` como scheduler principal (repo público = `ubuntu-latest` ilimitado y sin timeout de 30 s ni auto-desactivación a los 25 fallos de `cron-job.org`): `refresh-prices` c/1 h (`15 * * * *`), `discovery` c/6 h (`40 */6 * * *`, 20 tareas/día), `daily-report` `06:05 UTC`. En `cron-job.org` queda solo `health-watch`.
+- `snapshotCurrentPrices` reserva cuotas por tier (`45% hot / 30% comparable / 20% longtail / 5% recovery`) + spillover para evitar inanición, prioriza `+7d` y aplica doble lock anti-solapamiento (Upstash + `ScrapeJob` en PG, `REFRESH_MAX_RUNS_PER_DAY=96`, respuesta `HTTP 200 skipped`).
+- `monitoringService` suma alertas `history_stale`, `catalog_growth_stalled`, `discovery_queue_stalled` y `offers_starved`. Detalle en `docs/automatizacion-y-crons.md` y guía Brave en `docs/busqueda-web.md`.
+
+## 2026-12-17 — Ajustes pre-publicación v2 (stock VTEX, relevancia, refresh progresivo, 20/día)
+- `vtexProvider` dejó de asumir `available: true`: ahora lee `IsAvailable`/`AvailableQuantity` entre todos los sellers/items, infiere `condition` (`inferProductCondition`) y solo escribe `ProviderLog` en fallos, parciales o latencia ≥ 3 s (evitando la acumulación medida de 65.286 filas).
+- `snapshotCurrentPrices` pasó de 500 ofertas secuenciales a selección por tiers (`hot` 6 h → `comparable` 24 h → `longtail` 72 h → `recovery` 7 d), round-robin por tienda, concurrencia configurable y corte por tiempo (`REFRESH_BATCH_LIMIT=120`, `REFRESH_CONCURRENCY=4`, `45s`). `compactPriceHistory` ahora poda `ProviderLog` > 30 d, `SystemHealthLog` > 90 d y `DiscoveryJob` > 14 d (máx. 5.000/tabla/corrida).
+- `DISCOVERY_DAILY_BUDGET` bajó a `20` tareas reales ejecutadas por día UTC (default). Se documentaron consumo real, plan gradual y runbook de backup/migración/rollback en `docs/arquitectura-escala-50k.md` y `docs/runbook-publicacion-v2.md`.
+
+## 2026-12-17 — Motor de búsqueda v2, 72 tiendas activas, aprendizaje y alertas DB-down
+- Se registró una arquitectura modular (`VTEX`, `WooCommerce Store API`, `Shopify`, `Tiendanube`, `Schema.org`) en `src/providers/stores/registry.ts` (72 activas, 11 parciales, 5 bloqueadas, 2 `robots_blocked`) con enrutamiento por vertical (`catalog` → `core` → `all`) para no bloquear búsquedas.
+- Migración aditiva `20261217000000_search_engine_v2`: suma desglose de precios/cuotas, `matchConfidence`, `SearchSynonym`, `DiscoveredMerchant` y cola `DiscoveryJob` (gateada por `DISCOVERY_QUEUE_ENABLED="false"`). Ver `docs/tiendas-compatibilidad.md` y `docs/arquitectura-escala-50k.md`.
+- `health-watch` y `daily-report` ahora evalúan `SELECT 1` antes de tablas dependientes, usan `Promise.allSettled`, dedupe fallback (Upstash/memoria) y devuelven HTTP `503` si Postgres falla.
+
+## 2026-12-16 — Búsquedas que amplían el catálogo (integración PrecioRadar-buscador)
+- Sólo se incorporan ofertas de fuentes verificadas. Los enlaces web quedan separados y se reutilizan capturas de hasta 24 h sin alterar su fecha.
+- La tanda semanal prioriza hasta tres modelos repetidos. Activación y límites en [Búsqueda web](../busqueda-web.md).
+
+## 2026-12-16 — Identidad de variantes, persistencia previa a ficha y estados honestos
+- La búsqueda espera la persistencia de los resultados visibles (con todas las ofertas del grupo)
+  antes de habilitar «Ver comparación»; si la base falla, mantiene los enlaces directos a tiendas
+  y `/producto/[slug]` distingue error temporal de base vs «no encontrado» sin sustituir con demo.
+- `getCanonicalProductKey` y `groupByConsistentVariant` rechazan tokens de CPU/GPU/storage/chasis
+  (`13620H`, `SSD512GB`, `RTX5070`, `15ARP9`), exigen compatibilidad de RAM/storage/GPU/CPU y no
+  agrupan cross-store sin EAN/teléfono/SKU confiable; se preservan slugs válidos existentes en DB.
+- `/indice` lee `DataRadarSnapshot` acotado (`priceDays > 0`) y diferencia «todavía no hay datos»,
+  «último dato disponible» y «falló la actualización/lectura», conservando los topes de egress.
+
+## 2026-08-31 — Deployment exacto del containment de egress
+- Producción queda en el SHA funcional `89489c6`; el registro operativo posterior se mantiene
+  como commit documental en la rama de misión para no reemplazar el artefacto verificado mediante
+  el auto-deploy de `master`.
+
 ## 2026-08-31 — Presupuesto de egress para índices de precios
 - Data Radar y Phase Readiness comparten un guard distribuido de una ejecución diaria y una única
   consulta acotada a 90.000 filas; `/indice` consume el snapshot persistido en producción. La cota

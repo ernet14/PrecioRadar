@@ -2,6 +2,23 @@
 
 > Cosas no obvias aprendidas trabajando en el proyecto, para no re-descubrirlas.
 
+- En el build de Next, la política CSP global impedía cargar el elemento oficial de Google; la regla de `/buscar/google` debe ir después de `/:path*` en `headers()` de `next.config.ts`. Verificar cabeceras de ambas rutas contra el servidor compilado.
+
+- En `cron-job.org` free, el timeout es de 30 s y auto-desactiva jobs tras 25 fallos consecutivos: por eso `refresh-prices` (cada 4 h) y `daily-report` (06:00 UTC) dejaron de ejecutarse tras la caída del 7/9, mientras `health-watch` (cada 30 min, que devolvía `200`) siguió activo y retomó automáticamente al recuperar la DB.
+- El token `gh` local solo tiene scopes `gist, read:org, repo` (falta `workflow`): antes de pushear `.github/workflows/scheduled-automation.yml` hay que correr `gh auth refresh -s workflow`.
+
+- Los precios «fantasma» (\$1.199 heladera Whirlpool, \$1.679 Lenovo G450) en Jumbo/Vea/Coppel venían de que `vtexProvider.getBestOfferFromItem` devolvía `available: true` fijo sin leer `IsAvailable: false` / `AvailableQuantity: 0`; y `REACONDICIONADO Freidora de aire` matcheaba `aire acondicionado` porque `includes("acondicionado")` coincidía dentro de `reacondicionado`.
+- En producción (`2026-12-17`), `ProviderLog` acumuló 65.286 filas desde mayo por registrar cada búsqueda VTEX exitosa; filtrar ese log a fallos/lentitud ≥ 3 s y podar > 30 d evita desperdiciar disco en Supabase Free.
+
+- `health-watch` no alertó la caída del 7/9 porque `Promise.all` llamaba `checkProviders`/`checkCronAndJobs` sin `try/catch` en paralelo con `checkDatabase`, abortando antes de enviar mail, y la ruta respondía siempre HTTP `200`.
+- En el sondeo de ~176 tiendas AR (`2026-12-16`), `megatone.net` (`Disallow: /`) y `sporting.com.ar` (bloquea `/api/catalog_system`) restringen rastreo por `robots.txt`; `valenziana.com`, `volcom.com.ar` y `deffo.com.ar` bloquean búsqueda pero permiten lectura directa/catálogo; `fravega.com` bloquea IPs de datacenter US (requiere worker AR).
+- `SafeProductImage` (`<img>` con `referrerPolicy="no-referrer"` y fallback) evita errores 500 de `next/image` cuando una tienda integrada sirve imágenes desde un subdominio CDN nuevo y contiene el costo de Image Optimization hacia 50k productos.
+
+- OnCity agrega sufijos `-<RAM>-<SSD>` al campo `ean` (p. ej. `810162142902-32-2000`), y los
+  catálogos VTEX responden búsquedas exactas por código de barras con `?fq=alternateIds_Ean:<ean>`.
+- El 2026-12-16 los crons `refresh-prices`, `data-radar` y `health-watch` fallaron en prod por
+  credenciales inválidas de Postgres; silenciar errores en `catch` convertía caídas de DB en falsos
+  «producto no encontrado» y «sin datos» en `/indice`.
 - `computePriceIndex` devolvía ~84.353 filas por llamada y Data Radar la repetía 13 veces; en
   `pg_stat_statements`, 5.684 llamadas = 437 × 13 + 3 reveló el patrón aunque el cron de un minuto
   no estuviera en el `vercel.json` actual.

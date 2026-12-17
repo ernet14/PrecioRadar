@@ -80,7 +80,10 @@ export const ModelName = {
   BankPromo: 'BankPromo',
   WeeklyFeaturedProduct: 'WeeklyFeaturedProduct',
   BankPromoBotSource: 'BankPromoBotSource',
-  ApiKey: 'ApiKey'
+  ApiKey: 'ApiKey',
+  SearchSynonym: 'SearchSynonym',
+  DiscoveredMerchant: 'DiscoveredMerchant',
+  DiscoveryJob: 'DiscoveryJob'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -154,10 +157,16 @@ export const ProductScalarFieldEnum = {
   slug: 'slug',
   brand: 'brand',
   model: 'model',
+  ean: 'ean',
+  mpn: 'mpn',
+  variantKey: 'variantKey',
   categoryId: 'categoryId',
   imageUrl: 'imageUrl',
   isDemo: 'isDemo',
   normalizedName: 'normalizedName',
+  searchHits: 'searchHits',
+  lastSearchedAt: 'lastSearchedAt',
+  nextDiscoveryAt: 'nextDiscoveryAt',
   aiDescription: 'aiDescription',
   aiDescriptionAt: 'aiDescriptionAt',
   deletedAt: 'deletedAt',
@@ -175,6 +184,19 @@ export const ProductOfferScalarFieldEnum = {
   externalId: 'externalId',
   title: 'title',
   price: 'price',
+  listPrice: 'listPrice',
+  cashPrice: 'cashPrice',
+  transferPrice: 'transferPrice',
+  installmentsCount: 'installmentsCount',
+  installmentAmount: 'installmentAmount',
+  installmentsInterestFree: 'installmentsInterestFree',
+  totalFinancedPrice: 'totalFinancedPrice',
+  shippingCost: 'shippingCost',
+  freeShipping: 'freeShipping',
+  ean: 'ean',
+  sku: 'sku',
+  matchConfidence: 'matchConfidence',
+  priceVerified: 'priceVerified',
   currency: 'currency',
   productUrl: 'productUrl',
   affiliateUrl: 'affiliateUrl',
@@ -183,6 +205,8 @@ export const ProductOfferScalarFieldEnum = {
   condition: 'condition',
   isDemo: 'isDemo',
   lastCheckedAt: 'lastCheckedAt',
+  lastError: 'lastError',
+  consecutiveFailures: 'consecutiveFailures',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -354,6 +378,8 @@ export const SearchLogScalarFieldEnum = {
   id: 'id',
   userId: 'userId',
   query: 'query',
+  normalizedQuery: 'normalizedQuery',
+  resultsCount: 'resultsCount',
   detectedType: 'detectedType',
   categoryId: 'categoryId',
   createdAt: 'createdAt'
@@ -596,6 +622,55 @@ export const ApiKeyScalarFieldEnum = {
 } as const
 
 export type ApiKeyScalarFieldEnum = (typeof ApiKeyScalarFieldEnum)[keyof typeof ApiKeyScalarFieldEnum]
+
+
+export const SearchSynonymScalarFieldEnum = {
+  id: 'id',
+  term: 'term',
+  canonicalTerm: 'canonicalTerm',
+  hits: 'hits',
+  source: 'source',
+  active: 'active',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type SearchSynonymScalarFieldEnum = (typeof SearchSynonymScalarFieldEnum)[keyof typeof SearchSynonymScalarFieldEnum]
+
+
+export const DiscoveredMerchantScalarFieldEnum = {
+  id: 'id',
+  host: 'host',
+  seenCount: 'seenCount',
+  sampleQueries: 'sampleQueries',
+  status: 'status',
+  lastSeenAt: 'lastSeenAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type DiscoveredMerchantScalarFieldEnum = (typeof DiscoveredMerchantScalarFieldEnum)[keyof typeof DiscoveredMerchantScalarFieldEnum]
+
+
+export const DiscoveryJobScalarFieldEnum = {
+  id: 'id',
+  jobType: 'jobType',
+  dedupeKey: 'dedupeKey',
+  payload: 'payload',
+  providerSlug: 'providerSlug',
+  priority: 'priority',
+  status: 'status',
+  attempts: 'attempts',
+  maxAttempts: 'maxAttempts',
+  runAfter: 'runAfter',
+  lockedAt: 'lockedAt',
+  lockedBy: 'lockedBy',
+  lastError: 'lastError',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type DiscoveryJobScalarFieldEnum = (typeof DiscoveryJobScalarFieldEnum)[keyof typeof DiscoveryJobScalarFieldEnum]
 
 
 export const SortOrder = {

@@ -1,10 +1,10 @@
+import { cache, type CSSProperties } from "react";
 import Link from "next/link";
-import Image from "next/image";
-import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import { Container } from "@/components/layout/Container";
 import { AlertFeedback } from "@/components/alerts/AlertFeedback";
 import { CreateAlertPanel } from "@/components/product/CreateAlertPanel";
+import { OfferPriceMeta } from "@/components/product/OfferPriceMeta";
 import { PriceHistoryChart } from "@/components/product/PriceHistoryChart";
 import { ReportFeedback } from "@/components/product/ReportFeedback";
 import { ReportProblemForm } from "@/components/product/ReportProblemForm";
@@ -22,15 +22,17 @@ import {
 } from "@/services/reviewService";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
+import { SafeProductImage } from "@/components/ui/SafeProductImage";
 import { OutboundOfferLink } from "@/components/analytics/OutboundOfferLink";
 import { TrackOnMount } from "@/components/analytics/TrackOnMount";
 import { ShareButton } from "@/components/product/ShareButton";
 import { PushToggle } from "@/components/pwa/PushToggle";
+import { computeEquivalentSavings } from "@/lib/pricing";
 import { formatCurrencyARS, formatDate, slugify } from "@/lib/utils";
 import { getCurrentUser } from "@/lib/supabase/auth";
 import { buildOfferClickHref } from "@/services/clickTrackingService";
 import {
-  getProductDetailBySlug,
+  getProductDetailResultBySlug,
   type ProductDetail,
   type ProductSummary,
 } from "@/services/productService";
@@ -67,8 +69,12 @@ type ProductoPageProps = {
 };
 
 const offerGridStyle = {
-  "--offer-grid": "minmax(220px, 1fr) 125px 110px 120px 150px",
+  "--offer-grid": "minmax(200px, 1fr) 175px 100px 115px 145px",
 } as CSSProperties;
+
+const loadProductDetail = cache((slug: string) =>
+  getProductDetailResultBySlug(slug),
+);
 
 export async function generateMetadata({
   params,
@@ -76,16 +82,28 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const product = await getProductDetailBySlug(slug);
+  const result = await loadProductDetail(slug);
 
-  if (!product) {
-    return { title: "Producto no encontrado" };
+  if (result.status === "database_error") {
+    return {
+      title: "Ficha temporalmente no disponible",
+      robots: { follow: false, index: false },
+    };
   }
 
+  if (result.status === "not_found") {
+    return {
+      title: "Producto no encontrado",
+      robots: { follow: false, index: false },
+    };
+  }
+
+  const product = result.product;
+  const storeCount = new Set(product.offers.filter(o => o.available).map(o => o.storeSlug)).size;
   const title = `${product.name} - Mejor precio en Argentina`;
   const description =
     product.aiDescription?.trim() ||
-    `Compará el precio de ${product.name} en ${product.offers.length} tienda${product.offers.length === 1 ? "" : "s"}. Mejor precio: ${new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(product.bestOffer.price)} en ${product.bestOffer.storeName}. Historial y alertas de precio gratis.`;
+    `Compará el precio de ${product.name} en ${storeCount} tienda${storeCount === 1 ? "" : "s"}. Mejor precio: ${new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(product.bestOffer.price)} en ${product.bestOffer.storeName}. Historial y alertas de precio gratis.`;
   const canonicalUrl = getAbsoluteUrl(`/producto/${slug}`);
 
   return {
@@ -139,13 +157,11 @@ function ProductImage({
 
   return (
     <div className={isLarge ? "relative aspect-square" : "relative h-28 w-full"}>
-      <Image
-        src={imageUrl}
+      <SafeProductImage
         alt={name}
-        fill
-        sizes={isLarge ? "(max-width: 768px) 100vw, 400px" : "112px"}
-        className="rounded-lg object-contain"
-        priority={isLarge}
+        className="rounded-lg"
+        fallbackClassName="rounded-lg bg-slate-100"
+        src={imageUrl}
       />
     </div>
   );
@@ -156,13 +172,13 @@ function NotFoundState() {
     <main className="bg-slate-50 py-12 text-slate-950">
       <Container>
         <Card className="mx-auto max-w-2xl p-8 text-center">
-          <Badge variant="neutral">Producto no disponible</Badge>
+          <Badge variant="neutral">Producto no encontrado</Badge>
           <h1 className="mt-5 text-3xl font-semibold text-slate-950">
             No encontramos este producto
           </h1>
           <p className="mt-3 leading-7 text-slate-600">
-            Puede que el link sea incorrecto o que el producto todavia no este
-            cargado en los datos demo.
+            Puede que el enlace sea incorrecto o que el producto ya no esté
+            disponible en las tiendas monitoreadas.
           </p>
           <Link
             className="mt-6 inline-flex h-12 items-center justify-center rounded-lg bg-slate-950 px-5 text-sm font-semibold text-white transition hover:bg-slate-800"
@@ -170,6 +186,40 @@ function NotFoundState() {
           >
             Volver a buscar
           </Link>
+        </Card>
+      </Container>
+    </main>
+  );
+}
+
+function DatabaseErrorState({ slug }: { slug: string }) {
+  return (
+    <main className="bg-slate-50 py-12 text-slate-950">
+      <Container>
+        <Card className="mx-auto max-w-2xl border-amber-200 bg-white p-8 text-center">
+          <Badge variant="neutral">Error temporal</Badge>
+          <h1 className="mt-5 text-3xl font-semibold text-slate-950">
+            No pudimos consultar esta ficha en este momento
+          </h1>
+          <p className="mt-3 leading-7 text-slate-600">
+            La consulta a la base de datos falló temporalmente. Esto no significa
+            que el producto no exista: reintentá en unos instantes o volvé a
+            buscarlo para abrir la oferta directo en la tienda.
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <Link
+              className="inline-flex h-12 items-center justify-center rounded-lg bg-slate-950 px-5 text-sm font-semibold text-white transition hover:bg-slate-800"
+              href={`/producto/${encodeURIComponent(slug)}`}
+            >
+              Reintentar
+            </Link>
+            <Link
+              className="inline-flex h-12 items-center justify-center rounded-lg border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+              href="/buscar"
+            >
+              Volver a buscar
+            </Link>
+          </div>
         </Card>
       </Container>
     </main>
@@ -215,7 +265,11 @@ function ActionPanel({
         <PushToggle className="w-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-50" />
       </div>
       <p className="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-xs font-medium leading-5 text-slate-500">
-        Ultima actualizacion: {formatDate(product.priceHistoryStats.lastUpdatedAt)}
+        {product.priceHistoryStats.lastUpdatedAt
+          ? `Último dato histórico: ${formatDate(product.priceHistoryStats.lastUpdatedAt)}`
+          : product.bestOffer.lastCheckedAt
+            ? `Precio consultado en tienda: ${formatDate(product.bestOffer.lastCheckedAt)}`
+            : "Sin capturas históricas registradas todavía."}
       </p>
     </Card>
   );
@@ -312,13 +366,17 @@ function OfferRow({
   offer,
   productSlug,
   trackingOverview,
+  useDirectStoreLink = false,
 }: {
   offer: ProviderProduct;
   productSlug: string;
   trackingOverview: TrackingOverview;
+  useDirectStoreLink?: boolean;
 }) {
   const offerKey = getOfferKey(offer);
-  const offerHref = buildOfferClickHref({ offerKey, productSlug });
+  const offerHref = useDirectStoreLink
+    ? offer.productUrl
+    : buildOfferClickHref({ offerKey, productSlug });
 
   return (
     <div
@@ -336,6 +394,11 @@ function OfferRow({
           <p className="mt-1 line-clamp-2 text-xs font-medium leading-5 text-slate-500">
             {offer.title}
           </p>
+          {typeof offer.matchConfidence === "number" && offer.matchConfidence < 95 ? (
+            <p className="mt-0.5 text-[11px] font-medium text-indigo-700">
+              Coincidencia estimada: {offer.matchConfidence}%
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -343,9 +406,22 @@ function OfferRow({
         <p className="text-xs font-semibold uppercase tracking-normal text-slate-500 lg:hidden">
           Precio
         </p>
-        <p className="text-2xl font-semibold leading-tight text-slate-950">
-          {formatCurrencyARS(offer.price)}
-        </p>
+        <OfferPriceMeta
+          align="right"
+          cashPrice={offer.cashPrice}
+          compact
+          condition={offer.condition}
+          freeShipping={offer.freeShipping}
+          installmentAmount={offer.installmentAmount}
+          installmentsCount={offer.installmentsCount}
+          installmentsInterestFree={offer.installmentsInterestFree}
+          listPrice={offer.listPrice}
+          price={offer.price}
+          priceVerified={offer.priceVerified}
+          shippingCost={offer.shippingCost}
+          totalFinancedPrice={offer.totalFinancedPrice}
+          transferPrice={offer.transferPrice}
+        />
       </div>
 
       <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 lg:border-0 lg:bg-transparent lg:px-0 lg:py-0">
@@ -433,11 +509,18 @@ export default async function ProductoPage({
 }: ProductoPageProps) {
   const { slug } = await params;
   const queryParams = await searchParams;
-  const product = await getProductDetailBySlug(slug);
+  const lookup = await loadProductDetail(slug);
 
-  if (!product) {
+  if (lookup.status === "database_error") {
+    return <DatabaseErrorState slug={slug} />;
+  }
+
+  if (lookup.status === "not_found") {
     return <NotFoundState />;
   }
+
+  const product = lookup.product;
+  const useDirectStoreLink = lookup.source === "live";
 
   const user = await getCurrentUser();
   const [trackingOverview, alertOverview, allPromos, voteSummary, reviewSummary, reviews] =
@@ -459,6 +542,18 @@ export default async function ProductoPage({
   const trackingStatus = getQueryValue(queryParams.tracking);
   const reviewStatus = getQueryValue(queryParams.review);
 
+  const storeCount = new Set(product.offers.filter(o => o.available).map(o => o.storeSlug)).size;
+  const equivalentSavings = computeEquivalentSavings(
+    product.offers.map((o) => ({
+      storeSlug: o.storeSlug,
+      storeName: o.storeName,
+      price: o.price,
+      listPrice: o.listPrice,
+      cashPrice: o.cashPrice,
+      transferPrice: o.transferPrice,
+      available: o.available,
+    })),
+  );
   const jsonLd = buildProductJsonLd(product, { summary: reviewSummary, reviews });
 
   return (
@@ -503,7 +598,7 @@ export default async function ProductoPage({
                 Ofertas disponibles
               </p>
               <p className="mt-1 text-lg font-semibold text-slate-950">
-                {product.offers.length} tienda{product.offers.length === 1 ? "" : "s"}
+                {storeCount} tienda{storeCount === 1 ? "" : "s"}
               </p>
             </div>
           </Card>
@@ -576,6 +671,31 @@ export default async function ProductoPage({
                 <p className="mt-2 text-5xl font-semibold leading-tight text-slate-950">
                   {formatCurrencyARS(product.bestOffer.price)}
                 </p>
+                <div className="mt-2">
+                  <OfferPriceMeta
+                    align="left"
+                    cashPrice={product.bestOffer.cashPrice}
+                    compact
+                    condition={product.bestOffer.condition}
+                    freeShipping={product.bestOffer.freeShipping}
+                    hideMainPrice
+                    installmentAmount={product.bestOffer.installmentAmount}
+                    installmentsCount={product.bestOffer.installmentsCount}
+                    installmentsInterestFree={product.bestOffer.installmentsInterestFree}
+                    listPrice={product.bestOffer.listPrice}
+                    price={product.bestOffer.price}
+                    priceVerified={product.bestOffer.priceVerified}
+                    shippingCost={product.bestOffer.shippingCost}
+                    totalFinancedPrice={product.bestOffer.totalFinancedPrice}
+                    transferPrice={product.bestOffer.transferPrice}
+                  />
+                </div>
+                {equivalentSavings ? (
+                  <p className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+                    Ahorrás {formatCurrencyARS(equivalentSavings.amount)} ({equivalentSavings.percentage}%) en{" "}
+                    {equivalentSavings.basisLabel} frente a {equivalentSavings.comparedStoreName}
+                  </p>
+                ) : null}
                 <p className="mt-3 text-sm font-semibold text-slate-700">
                   Mejor oferta en {product.bestOffer.storeName}
                 </p>
@@ -618,6 +738,8 @@ export default async function ProductoPage({
               <PriceHistoryChart
                 currentPrice={product.bestOffer.price}
                 history={product.priceHistory}
+                storeHistory={product.storeHistory}
+                historyStatus={product.historyStatus}
                 initialStats={product.priceHistoryStats}
               />
               <div className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm leading-6 text-blue-900/80">
@@ -660,9 +782,10 @@ export default async function ProductoPage({
                 {product.offers.map((offer) => (
                   <OfferRow
                     offer={offer}
-                    key={offer.externalId}
+                    key={`${offer.storeSlug}:${offer.externalId}`}
                     productSlug={product.slug}
                     trackingOverview={trackingOverview}
+                    useDirectStoreLink={useDirectStoreLink}
                   />
                 ))}
               </div>

@@ -28,6 +28,7 @@ const sections = [
     title: "Cookies de terceros",
     body: [
       "PrecioRadar no instala cookies de Google Analytics, Facebook Pixel ni ningún otro proveedor de seguimiento o publicidad.",
+      "Solo si se habilita el buscador integrado de Google y elegís abrirlo manualmente en /buscar/google, esa página independiente carga el elemento oficial de Google, que puede establecer cookies propias bajo su política de privacidad.",
       "Vercel, como proveedor de hosting, puede registrar datos técnicos a nivel de servidor (IP, user agent) como parte normal del servicio, pero no instala cookies en tu navegador.",
     ],
   },

@@ -1,9 +1,11 @@
 import { mvpCategoryDescriptors } from "@/data/categories";
+import { logger } from "@/lib/logger";
 import { getPrismaClient } from "@/lib/prisma";
 import { fetchBnaDollarSeries, type BnaDollarSeriesResult } from "@/services/bnaDollarService";
 import { computePassThrough, type PassThroughResult } from "@/services/passThroughService";
 import {
   computePriceIndexes,
+  EMPTY_PRICE_INDEX,
   MAX_PRICE_INDEX_SCOPES,
   type PriceIndexResult,
 } from "@/services/priceIndexService";
@@ -31,13 +33,55 @@ export type DataRadarRunResult = {
   rowsRead: number;
   scopes: DataRadarScopeResult[];
   source: "bna";
-  status: "ready" | "no_fx_data" | "no_price_history";
+  status:
+    | "ready"
+    | "no_fx_data"
+    | "no_price_history"
+    | "database_unavailable"
+    | "error";
   truncated: boolean;
 };
 
 export type DataRadarPersistenceResult =
   | { snapshotDate: string; snapshots: number; status: "stored" }
-  | { status: "database_unavailable" };
+  | { status: "database_unavailable" }
+  | { reason: string; status: "skipped" };
+
+export type PublicPriceIndexUpdateStatus =
+  | "current"
+  | "stale"
+  | "last_update_failed";
+
+export type PublicPriceIndexState =
+  | {
+      status: "ready";
+      index: PriceIndexResult;
+      snapshotDate: string | null;
+      generatedAt: string | null;
+      updateStatus: PublicPriceIndexUpdateStatus;
+      latestAttemptDate: string | null;
+      latestAttemptStatus: string | null;
+      source: "snapshot" | "live_dev";
+    }
+  | {
+      status: "empty";
+      index: PriceIndexResult;
+      snapshotDate: null;
+      generatedAt: null;
+    }
+  | {
+      status: "read_error";
+      index: PriceIndexResult;
+      reason: "database_unavailable" | "query_failed";
+    };
+
+export type PersistedIndexSnapshotRow = {
+  snapshot_date: Date | string;
+  generated_at: Date | string;
+  status: string;
+  price_days: number;
+  price_index: unknown;
+};
 
 export type DataRadarSnapshotSummary = {
   betaLag0: number | null;
@@ -149,16 +193,19 @@ export async function runBnaDataRadar(opts?: { lags?: number[] }): Promise<DataR
   const batch = await computePriceIndexes(scopes.map((scope) => scope.categorySlug));
   const indexed = scopes.map((scope, index) => ({
     ...scope,
-    index: batch.scopes[index]?.index ?? {
-      points: [],
-      baseDate: null,
-      latestDate: null,
-      latestIndex: null,
-      totalChangePct: null,
-      productsTracked: 0,
-      days: 0,
-    },
+    index: batch.scopes[index]?.index ?? EMPTY_PRICE_INDEX,
   }));
+
+  if (batch.status === "database_unavailable" || batch.status === "error") {
+    return {
+      generatedAt: new Date().toISOString(),
+      rowsRead: batch.rowsRead,
+      scopes: indexed.map((scope) => ({ ...scope, radar: null })),
+      source: "bna",
+      status: batch.status,
+      truncated: batch.truncated,
+    };
+  }
 
   const active = indexed.filter((scope) => scope.index.baseDate && scope.index.latestDate);
   if (active.length === 0) {
@@ -242,6 +289,10 @@ async function ensureDataRadarSnapshotTable() {
 export async function persistBnaDataRadarSnapshots(
   run: DataRadarRunResult,
 ): Promise<DataRadarPersistenceResult> {
+  if (run.status === "database_unavailable" || run.status === "error") {
+    return { status: "skipped", reason: run.status };
+  }
+
   const prisma = await ensureDataRadarSnapshotTable();
   if (!prisma) return { status: "database_unavailable" };
 
@@ -319,7 +370,8 @@ export async function persistBnaDataRadarSnapshots(
         "fxCarried" = EXCLUDED."fxCarried",
         "betaLag0" = EXCLUDED."betaLag0",
         "correlationLag0" = EXCLUDED."correlationLag0",
-        "payload" = EXCLUDED."payload"`;
+        "payload" = EXCLUDED."payload"
+      WHERE EXCLUDED."priceDays" > 0 OR "DataRadarSnapshot"."priceDays" = 0`;
     snapshots++;
   }
 
@@ -366,22 +418,143 @@ export async function listDataRadarSnapshots(opts?: {
   }
 }
 
+const STALE_SNAPSHOT_THRESHOLD_DAYS = 2;
+
+function isSnapshotStale(snapshotDate: string, now: Date) {
+  const snapshotMs = Date.parse(`${snapshotDate}T00:00:00.000Z`);
+  if (!Number.isFinite(snapshotMs)) return false;
+  const ageDays = (now.getTime() - snapshotMs) / (24 * 60 * 60 * 1000);
+  return ageDays > STALE_SNAPSHOT_THRESHOLD_DAYS;
+}
+
+// Lee únicamente el último resumen guardado en `DataRadarSnapshot` (sin volver
+// a consultar `PriceHistory`), diferenciando explícitamente:
+// - `ready` con estado vigente, demorado (`stale`) o con última corrida fallida
+// - `empty` cuando la lectura funcionó pero todavía no hay resumen guardado
+// - `read_error` cuando la base no está disponible o la consulta falló.
+export async function getPublicPriceIndexState(
+  scope = "total",
+  opts?: {
+    now?: Date;
+    querySnapshots?: () => Promise<{
+      latestAny: PersistedIndexSnapshotRow | null;
+      latestWithData: PersistedIndexSnapshotRow | null;
+    }>;
+  },
+): Promise<PublicPriceIndexState> {
+  const now = opts?.now ?? new Date();
+
+  let latestAny: PersistedIndexSnapshotRow | null = null;
+  let latestWithData: PersistedIndexSnapshotRow | null = null;
+
+  if (opts?.querySnapshots) {
+    try {
+      const result = await opts.querySnapshots();
+      latestAny = result.latestAny;
+      latestWithData = result.latestWithData;
+    } catch (error) {
+      logger.error("Unable to read persisted price index snapshot.", {
+        error,
+        route: "dataRadarService.getPublicPriceIndexState",
+        metadata: { scope },
+      });
+      return {
+        status: "read_error",
+        index: EMPTY_PRICE_INDEX,
+        reason: "query_failed",
+      };
+    }
+  } else {
+    const prisma = getPrismaClient();
+    if (!prisma) {
+      return {
+        status: "read_error",
+        index: EMPTY_PRICE_INDEX,
+        reason: "database_unavailable",
+      };
+    }
+
+    try {
+      const [anyRows, validRows] = await Promise.all([
+        prisma.$queryRaw<PersistedIndexSnapshotRow[]>`
+          SELECT "snapshotDate" AS snapshot_date,
+                 "generatedAt" AS generated_at,
+                 "status",
+                 "priceDays" AS price_days,
+                 NULL::jsonb AS price_index
+          FROM "DataRadarSnapshot"
+          WHERE "source" = 'bna' AND "scope" = ${scope}
+          ORDER BY "snapshotDate" DESC
+          LIMIT 1`,
+        prisma.$queryRaw<PersistedIndexSnapshotRow[]>`
+          SELECT "snapshotDate" AS snapshot_date,
+                 "generatedAt" AS generated_at,
+                 "status",
+                 "priceDays" AS price_days,
+                 "payload"->'scope'->'index' AS price_index
+          FROM "DataRadarSnapshot"
+          WHERE "source" = 'bna' AND "scope" = ${scope} AND "priceDays" > 0
+          ORDER BY "snapshotDate" DESC
+          LIMIT 1`,
+      ]);
+      latestAny = anyRows[0] ?? null;
+      latestWithData = validRows[0] ?? null;
+    } catch (error) {
+      logger.error("Unable to read persisted price index snapshot.", {
+        error,
+        route: "dataRadarService.getPublicPriceIndexState",
+        metadata: { scope },
+      });
+      return {
+        status: "read_error",
+        index: EMPTY_PRICE_INDEX,
+        reason: "query_failed",
+      };
+    }
+  }
+
+  if (
+    latestWithData &&
+    isPriceIndexResult(latestWithData.price_index) &&
+    latestWithData.price_index.points.length > 0
+  ) {
+    const snapshotDate = toIsoDate(latestWithData.snapshot_date);
+    const generatedAt = new Date(latestWithData.generated_at).toISOString();
+    const latestAttemptDate = latestAny ? toIsoDate(latestAny.snapshot_date) : null;
+    const latestAttemptStatus = latestAny?.status ?? null;
+    const newerRunWithoutData =
+      latestAttemptDate !== null &&
+      latestAttemptDate > snapshotDate &&
+      (latestAny?.price_days ?? 0) === 0;
+    const updateStatus: PublicPriceIndexUpdateStatus = newerRunWithoutData
+      ? "last_update_failed"
+      : isSnapshotStale(snapshotDate, now)
+        ? "stale"
+        : "current";
+
+    return {
+      status: "ready",
+      index: latestWithData.price_index,
+      snapshotDate,
+      generatedAt,
+      updateStatus,
+      latestAttemptDate,
+      latestAttemptStatus,
+      source: "snapshot",
+    };
+  }
+
+  return {
+    status: "empty",
+    index: EMPTY_PRICE_INDEX,
+    snapshotDate: null,
+    generatedAt: null,
+  };
+}
+
 export async function getLatestPersistedPriceIndex(
   scope = "total",
 ): Promise<PriceIndexResult | null> {
-  const prisma = getPrismaClient();
-  if (!prisma) return null;
-
-  try {
-    const rows = await prisma.$queryRaw<Array<{ price_index: unknown }>>`
-      SELECT "payload"->'scope'->'index' AS price_index
-      FROM "DataRadarSnapshot"
-      WHERE "source" = 'bna' AND "scope" = ${scope}
-      ORDER BY "snapshotDate" DESC
-      LIMIT 1`;
-    const index = rows[0]?.price_index;
-    return isPriceIndexResult(index) ? index : null;
-  } catch {
-    return null;
-  }
+  const state = await getPublicPriceIndexState(scope);
+  return state.status === "ready" ? state.index : null;
 }

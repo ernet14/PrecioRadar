@@ -68,6 +68,21 @@ const securityHeaders = [
   { key: "Content-Security-Policy", value: contentSecurityPolicy },
 ];
 
+// El elemento de Google sólo se ejecuta en esta página independiente.
+const googleSearchPolicy = [
+  "default-src 'none'",
+  "base-uri 'none'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self' https://www.google.com https://cse.google.com",
+  "script-src https://cse.google.com https://www.google.com https://www.gstatic.com https://clients1.google.com https://www.googleapis.com https://www.google.com.ar https://www.googleadservices.com https://*.googlesyndication.com",
+  "connect-src https://*.google.com https://*.google.com.ar https://*.googleapis.com https://*.gstatic.com https://*.googlesyndication.com",
+  "style-src 'unsafe-inline' https://*.google.com https://*.googleapis.com https://*.gstatic.com",
+  "img-src https: data:",
+  "font-src https://*.gstatic.com",
+  "frame-src https://*.google.com https://*.google.com.ar https://*.googlesyndication.com https://*.doubleclick.net",
+].join("; ");
+
 const noIndexHeaders = [
   {
     key: "X-Robots-Tag",
@@ -81,6 +96,14 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: securityHeaders,
+      },
+      {
+        source: "/buscar/google",
+        headers: [
+          { key: "Content-Security-Policy", value: googleSearchPolicy },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
       },
       {
         source: "/api/:path*",
@@ -105,6 +128,39 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "*.jumbo.com.ar" },
       { protocol: "https", hostname: "*.vea.com.ar" },
       { protocol: "https", hostname: "*.supermercadosdia.com.ar" },
+      { protocol: "https", hostname: "cdn.shopify.com" },
+      { protocol: "https", hostname: "gezatek.com.ar" },
+      { protocol: "https", hostname: "*.gezatek.com.ar" },
+      { protocol: "https", hostname: "access.com.ar" },
+      { protocol: "https", hostname: "*.access.com.ar" },
+      { protocol: "https", hostname: "*.deffo.com.ar" },
+      { protocol: "https", hostname: "*.mexx.com.ar" },
+      { protocol: "https", hostname: "hardloots.com.ar" },
+      { protocol: "https", hostname: "*.hardloots.com.ar" },
+      { protocol: "https", hostname: "*.katech.com.ar" },
+      { protocol: "https", hostname: "katech.com.ar" },
+      { protocol: "https", hostname: "*.scphardstore.com" },
+      { protocol: "https", hostname: "*.liontech-gaming.com" },
+      { protocol: "https", hostname: "*.goldentechstore.com.ar" },
+      { protocol: "https", hostname: "xiaomistore.com.ar" },
+      { protocol: "https", hostname: "*.cuspide.com" },
+      { protocol: "https", hostname: "*.bazarchef.com.ar" },
+      { protocol: "https", hostname: "*.valenziana.com" },
+      { protocol: "https", hostname: "*.volcom.com.ar" },
+      { protocol: "https", hostname: "*.diamondcomputacion.com.ar" },
+      { protocol: "https", hostname: "*.shipin.ar" },
+      { protocol: "https", hostname: "*.provinciacompras.com.ar" },
+      { protocol: "https", hostname: "*.pardo.com.ar" },
+      { protocol: "https", hostname: "*.castillo.com.ar" },
+      { protocol: "https", hostname: "*.samsung.com" },
+      { protocol: "https", hostname: "*.samsung.com.ar" },
+      { protocol: "https", hostname: "*.sony.com.ar" },
+      { protocol: "https", hostname: "*.motorola.com.ar" },
+      { protocol: "https", hostname: "*.bgh.com.ar" },
+      { protocol: "https", hostname: "*.philips.com.ar" },
+      { protocol: "https", hostname: "*.whirlpool.com.ar" },
+      { protocol: "https", hostname: "*.electrolux.com.ar" },
+      { protocol: "https", hostname: "*.d26lpennugtm8s.cloudfront.net" },
     ],
   },
 };

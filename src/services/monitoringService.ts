@@ -1,5 +1,6 @@
 import { getPrismaClient } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
+import { acquireCronRunGuard } from "@/lib/cronRunGuard";
 import { getSiteUrl } from "@/lib/seo/site";
 import { sendSystemEmail } from "@/services/emailService";
 import { getActivePromosForDate } from "@/services/bankPromoService";
@@ -47,6 +48,9 @@ const PROVIDER_ERROR_WARN = getNum("MONITOR_PROVIDER_WARN", 10);
 const PROVIDER_ERROR_FAIL = getNum("MONITOR_PROVIDER_FAIL", 25);
 const PROVIDER_403_THRESHOLD = getNum("MONITOR_PROVIDER_403", 5);
 const PRICES_STALE_HOURS = getNum("MONITOR_PRICES_STALE_HOURS", 36);
+const HISTORY_STALE_HOURS = getNum("MONITOR_HISTORY_STALE_HOURS", 36);
+const CATALOG_STALL_DAYS = getNum("MONITOR_CATALOG_STALL_DAYS", 3);
+const STARVED_OFFERS_WARN = getNum("MONITOR_STARVED_OFFERS_WARN", 100);
 const OFFER_STALE_HOURS = getNum("MONITOR_OFFER_STALE_HOURS", 48);
 const SCRAPEJOB_STUCK_MIN = getNum("MONITOR_SCRAPEJOB_STUCK_MIN", 45);
 const DEDUP_WINDOW_MIN = getNum("ALERT_DEDUP_WINDOW_MINUTES", 180);
@@ -256,17 +260,199 @@ async function checkCronAndJobs(prisma: Prisma): Promise<Issue[]> {
     }
   }
 
+  // Capturas reales en PriceHistory (detecta fallos silenciosos aunque refreshPrices devuelva completed).
+  const totalOffers = await prisma.productOffer.count({
+    where: { isDemo: false, available: true },
+  });
+  if (totalOffers > 0) {
+    const lastHistory = await prisma.priceHistory.findFirst({
+      where: { isDemo: false },
+      orderBy: { recordedAt: "desc" },
+      select: { recordedAt: true },
+    });
+    if (!lastHistory) {
+      issues.push({
+        key: "history_stale",
+        area: "history",
+        severity: "fail",
+        title: "El historial de precios no tiene capturas reales",
+        detail: `Existen ${totalOffers} ofertas activas pero 0 registros en PriceHistory.`,
+      });
+    } else {
+      const historyAgeHours = (Date.now() - lastHistory.recordedAt.getTime()) / 3_600_000;
+      if (historyAgeHours > HISTORY_STALE_HOURS) {
+        issues.push({
+          key: "history_stale",
+          area: "history",
+          severity: "fail",
+          title: "El historial de precios dejó de actualizarse",
+          detail: `Última captura real hace ${Math.round(historyAgeHours)} h (umbral ${HISTORY_STALE_HOURS} h).`,
+        });
+      }
+    }
+
+    // Ofertas disponibles relegadas más de 7 días.
+    const starvedBefore = new Date(Date.now() - 7 * 24 * 3_600_000);
+    const starvedCount = await prisma.productOffer.count({
+      where: {
+        isDemo: false,
+        available: true,
+        OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lt: starvedBefore } }],
+      },
+    });
+    if (starvedCount >= STARVED_OFFERS_WARN) {
+      issues.push({
+        key: "offers_starved",
+        area: "cron",
+        severity: "warn",
+        title: "Ofertas activas sin revisar hace más de 7 días",
+        detail: `${starvedCount} de ${totalOffers} ofertas activas llevan 7+ días sin actualizarse.`,
+      });
+    }
+  }
+
+  // Crecimiento del catálogo y salud de la cola de descubrimiento.
+  const discoveryEnabled = process.env.DISCOVERY_QUEUE_ENABLED === "true";
+  const stallDays = discoveryEnabled ? CATALOG_STALL_DAYS : 7;
+  const totalProducts = await prisma.product.count({
+    where: { isDemo: false, deletedAt: null },
+  });
+  if (totalProducts > 0) {
+    const recentNewProducts = await prisma.product.count({
+      where: {
+        isDemo: false,
+        deletedAt: null,
+        createdAt: { gte: new Date(Date.now() - stallDays * 24 * 3_600_000) },
+      },
+    });
+    if (recentNewProducts === 0) {
+      issues.push({
+        key: "catalog_growth_stalled",
+        area: "catalog",
+        severity: discoveryEnabled ? "fail" : "warn",
+        title: "El catálogo dejó de incorporar productos nuevos",
+        detail: `0 productos reales agregados en los últimos ${stallDays} días (discovery ${discoveryEnabled ? "activo" : "desactivado"}).`,
+      });
+    }
+  }
+
+  if (discoveryEnabled && prisma.discoveryJob) {
+    const overduePending = await prisma.discoveryJob.count({
+      where: {
+        status: "pending",
+        runAfter: { lt: new Date(Date.now() - 24 * 3_600_000) },
+      },
+    });
+    const recentDone = await prisma.discoveryJob.count({
+      where: {
+        status: { in: ["done", "completed"] },
+        updatedAt: { gte: new Date(Date.now() - 36 * 3_600_000) },
+      },
+    });
+    if (overduePending > 0 && recentDone === 0) {
+      issues.push({
+        key: "discovery_queue_stalled",
+        area: "catalog",
+        severity: "fail",
+        title: "La cola de descubrimiento no está procesando tareas",
+        detail: `${overduePending} tareas pendientes vencidas hace >24 h y 0 completadas en 36 h.`,
+      });
+    }
+  }
+
   return issues;
 }
 
-async function runChecks(prisma: Prisma): Promise<{ issues: Issue[]; snapshots: CheckSnapshots }> {
-  const [db, web, sitemap, providerIssues, cronIssues] = await Promise.all([
+export type MonitoringDependencies = {
+  prisma?: Prisma | null;
+  sendEmail?: typeof sendSystemEmail;
+  checkWebFn?: typeof checkWeb;
+  checkSitemapFn?: typeof checkSitemap;
+  skipFallbackDedupe?: boolean;
+};
+
+async function runChecks(
+  prisma: Prisma,
+  deps?: MonitoringDependencies,
+): Promise<{ issues: Issue[]; snapshots: CheckSnapshots }> {
+  const webCheck = deps?.checkWebFn ?? checkWeb;
+  const sitemapCheck = deps?.checkSitemapFn ?? checkSitemap;
+
+  // Ejecutar DB, web y sitemap primero; nunca abortar por rechazo individual.
+  const [db, web, sitemap] = await Promise.all([
     checkDatabase(prisma),
-    checkWeb(),
-    checkSitemap(),
-    checkProviders(prisma),
-    checkCronAndJobs(prisma),
+    webCheck().catch((error): { issue: Issue | null; snapshot: CheckSnapshots["web"] } => ({
+      snapshot: { ok: false, httpStatus: null },
+      issue: {
+        key: "web_down",
+        area: "web",
+        severity: "critical",
+        title: "La web no responde correctamente",
+        detail: (error instanceof Error ? error.message : String(error)).slice(0, 300),
+      },
+    })),
+    sitemapCheck().catch((error): { issue: Issue | null; snapshot: CheckSnapshots["sitemap"] } => ({
+      snapshot: { ok: false, httpStatus: null, urlCount: null },
+      issue: {
+        key: "sitemap_down",
+        area: "sitemap",
+        severity: "fail",
+        title: "Sitemap caído",
+        detail: (error instanceof Error ? error.message : String(error)).slice(0, 300),
+      },
+    })),
   ]);
+
+  let providerIssues: Issue[] = [];
+  let cronIssues: Issue[] = [];
+
+  // Solo consultar tablas dependientes cuando PostgreSQL respondió SELECT 1.
+  if (db.snapshot.ok) {
+    const [providersRes, cronRes] = await Promise.allSettled([
+      checkProviders(prisma),
+      checkCronAndJobs(prisma),
+    ]);
+    if (providersRes.status === "fulfilled") {
+      providerIssues = providersRes.value;
+    } else {
+      logger.error("checkProviders failed.", {
+        error: providersRes.reason,
+        route: "monitoringService.checkProviders",
+      });
+      providerIssues = [
+        {
+          key: "providers_check_error",
+          area: "providers",
+          severity: "fail",
+          title: "Error al inspeccionar proveedores",
+          detail: (providersRes.reason instanceof Error
+            ? providersRes.reason.message
+            : String(providersRes.reason)
+          ).slice(0, 300),
+        },
+      ];
+    }
+    if (cronRes.status === "fulfilled") {
+      cronIssues = cronRes.value;
+    } else {
+      logger.error("checkCronAndJobs failed.", {
+        error: cronRes.reason,
+        route: "monitoringService.checkCronAndJobs",
+      });
+      cronIssues = [
+        {
+          key: "cron_check_error",
+          area: "cron",
+          severity: "fail",
+          title: "Error al inspeccionar crons y jobs",
+          detail: (cronRes.reason instanceof Error
+            ? cronRes.reason.message
+            : String(cronRes.reason)
+          ).slice(0, 300),
+        },
+      ];
+    }
+  }
 
   const issues = [
     ...(db.issue ? [db.issue] : []),
@@ -453,8 +639,45 @@ async function logHealth(
   }
 }
 
+const fallbackAlertMemory = new Map<string, number>();
+
+async function wasRecentlyAlertedFallback(
+  dedupeKey: string,
+  skipFallbackDedupe = false,
+): Promise<boolean> {
+  if (skipFallbackDedupe) return false;
+  const safeKey = dedupeKey.replace(/[^a-z0-9:_-]/gi, "_").slice(0, 64) || "default";
+  try {
+    const permit = await acquireCronRunGuard({
+      enabled: true,
+      jobName: `monitor-alert-${safeKey}`,
+      maxRunsPerDay: 24,
+      minIntervalSeconds: DEDUP_WINDOW_MIN * 60,
+    });
+    if (permit.allowed) return false;
+    if (permit.reason === "cooldown" || permit.reason === "budget_exhausted") {
+      return true;
+    }
+  } catch {
+    // Continuar con dedupe en memoria para no perder alertas críticas.
+  }
+  const now = Date.now();
+  const expiresAt = fallbackAlertMemory.get(safeKey) ?? 0;
+  if (expiresAt > now) return true;
+  fallbackAlertMemory.set(safeKey, now + DEDUP_WINDOW_MIN * 60_000);
+  return false;
+}
+
 // ¿Ya avisamos de este mismo conjunto de problemas dentro de la ventana?
-async function wasRecentlyAlerted(prisma: Prisma, dedupeKey: string): Promise<boolean> {
+async function wasRecentlyAlerted(
+  prisma: Prisma,
+  dedupeKey: string,
+  dbOk = true,
+  skipFallbackDedupe = false,
+): Promise<boolean> {
+  if (!dbOk) {
+    return wasRecentlyAlertedFallback(dedupeKey, skipFallbackDedupe);
+  }
   const since = new Date(Date.now() - DEDUP_WINDOW_MIN * 60_000);
   try {
     const existing = await prisma.systemHealthLog.findFirst({
@@ -463,7 +686,7 @@ async function wasRecentlyAlerted(prisma: Prisma, dedupeKey: string): Promise<bo
     });
     return existing !== null;
   } catch {
-    return false;
+    return wasRecentlyAlertedFallback(dedupeKey, skipFallbackDedupe);
   }
 }
 
@@ -668,6 +891,18 @@ function buildRecommendations(issues: Issue[]): string[] {
       case "no_bank_promos":
         recs.add("Cargá o activá promos bancarias en /admin/promos para que /promos-hoy no quede vacía.");
         break;
+      case "history_stale":
+        recs.add("Revisar GitHub Actions / cron-job.org para /api/internal/refresh-prices y los errores de proveedores.");
+        break;
+      case "catalog_growth_stalled":
+        recs.add("Revisar /api/internal/discovery?action=stats, las búsquedas recientes y que DISCOVERY_QUEUE_ENABLED esté activo si corresponde.");
+        break;
+      case "discovery_queue_stalled":
+        recs.add("Verificar que el scheduler (GitHub Actions / cron-job.org) esté llamando a /api/internal/discovery?action=both con CRON_SECRET.");
+        break;
+      case "offers_starved":
+        recs.add("Aumentar la frecuencia de refresh-prices o REFRESH_BATCH_LIMIT (ver docs/automatizacion-y-crons.md).");
+        break;
       default:
         if (issue.key.startsWith("provider_403:")) {
           recs.add(`Verificar la API del proveedor ${issue.providerSlug}; el monitor lo bloqueó temporalmente.`);
@@ -693,15 +928,65 @@ export type MonitoringResult = {
   suppressed?: boolean;
 };
 
-export async function runDailyReport(): Promise<MonitoringResult> {
-  const prisma = getPrismaClient();
-  if (!prisma) return { status: "database_unavailable" };
+export async function runDailyReport(deps?: MonitoringDependencies): Promise<MonitoringResult> {
+  const prisma = deps && "prisma" in deps ? (deps.prisma ?? null) : getPrismaClient();
+  const sendEmail = deps?.sendEmail ?? sendSystemEmail;
+
+  if (!prisma) {
+    const suppressed = await wasRecentlyAlertedFallback("daily_report_db_down", deps?.skipFallbackDedupe);
+    let emailStatus = "suppressed";
+    let emailError: string | undefined;
+    if (!suppressed) {
+      const issue: Issue = {
+        key: "db_down",
+        area: "database",
+        severity: "critical",
+        title: "Reporte diario fallido: base de datos no configurada / sin conexión",
+        detail: "getPrismaClient() devolvió null o falta DATABASE_URL.",
+      };
+      const { html, text } = buildAlertEmail({ status: "critical", issues: [issue], actions: [], when: new Date() });
+      const email = await sendEmail({
+        subject: "PrecioRadar · Reporte diario [DB SIN CONEXIÓN]",
+        html,
+        text,
+      }).catch((err) => ({ status: "failed" as const, error: err instanceof Error ? err.message : String(err) }));
+      emailStatus = email.status;
+      if (email.status === "failed") emailError = email.error;
+    }
+    return { status: "database_unavailable", emailStatus, emailError, suppressed, issues: 1 };
+  }
 
   try {
-    const [{ issues, snapshots }, metrics] = await Promise.all([
-      runChecks(prisma),
-      collectDailyMetrics(prisma),
-    ]);
+    const { issues, snapshots } = await runChecks(prisma, deps);
+    if (!snapshots.db.ok) {
+      const suppressed = await wasRecentlyAlertedFallback("daily_report_db_down", deps?.skipFallbackDedupe);
+      let emailStatus = "suppressed";
+      let emailError: string | undefined;
+      if (!suppressed) {
+        const { html, text } = buildAlertEmail({
+          status: "critical",
+          issues,
+          actions: [],
+          when: new Date(),
+        });
+        const email = await sendEmail({
+          subject: "PrecioRadar · Reporte diario [DB SIN CONEXIÓN]",
+          html,
+          text,
+        }).catch((err) => ({ status: "failed" as const, error: err instanceof Error ? err.message : String(err) }));
+        emailStatus = email.status;
+        if (email.status === "failed") emailError = email.error;
+      }
+      return {
+        status: "database_unavailable",
+        emailStatus,
+        emailError,
+        issues: issues.length,
+        suppressed,
+      };
+    }
+
+    const metrics = await collectDailyMetrics(prisma);
 
     // Aviso (solo en el reporte diario, no es crítico): no hay promos para hoy.
     if (metrics.activePromosToday === 0) {
@@ -719,10 +1004,7 @@ export async function runDailyReport(): Promise<MonitoringResult> {
     const recommendations = issues.length ? buildRecommendations(issues) : [];
 
     const { html, text } = buildDailyEmail({ status, snapshots, metrics, issues, actions, recommendations });
-    // Sin idempotencyKey: el contenido del reporte cambia cada corrida y el cron
-    // dispara 1x/día. Una key por-fecha colisiona si el body cambia (Resend la
-    // rechaza). La dedup de alertas críticas se maneja aparte (SystemHealthLog).
-    const email = await sendSystemEmail({
+    const email = await sendEmail({
       subject: `PrecioRadar · Reporte diario [${SEVERITY_LABEL[status]}]`,
       html,
       text,
@@ -752,59 +1034,94 @@ export async function runDailyReport(): Promise<MonitoringResult> {
     };
   } catch (error) {
     logger.error("Daily report failed.", { error, route: "monitoringService.runDailyReport" });
-    return { status: "error" };
+    const suppressed = await wasRecentlyAlertedFallback("daily_report_error", deps?.skipFallbackDedupe);
+    let emailStatus = "suppressed";
+    let emailError: string | undefined;
+    if (!suppressed) {
+      const issue: Issue = {
+        key: "daily_report_error",
+        area: "cron",
+        severity: "critical",
+        title: "Error inesperado al generar el reporte diario",
+        detail: (error instanceof Error ? error.message : String(error)).slice(0, 300),
+      };
+      const { html, text } = buildAlertEmail({ status: "critical", issues: [issue], actions: [], when: new Date() });
+      const email = await sendEmail({
+        subject: "PrecioRadar · Reporte diario [FALLIDO]",
+        html,
+        text,
+      }).catch((err) => ({ status: "failed" as const, error: err instanceof Error ? err.message : String(err) }));
+      emailStatus = email.status;
+      if (email.status === "failed") emailError = email.error;
+    }
+    return { status: "error", emailStatus, emailError, suppressed };
   }
 }
 
-export async function runHealthWatch(): Promise<MonitoringResult> {
-  const prisma = getPrismaClient();
+export async function runHealthWatch(deps?: MonitoringDependencies): Promise<MonitoringResult> {
+  const prisma = deps && "prisma" in deps ? (deps.prisma ?? null) : getPrismaClient();
+  const sendEmail = deps?.sendEmail ?? sendSystemEmail;
+
   if (!prisma) {
-    // La DB caída es justamente una excepción crítica: avisamos igual.
-    const when = new Date();
-    const issue: Issue = {
-      key: "db_down",
-      area: "database",
-      severity: "critical",
-      title: "Base de datos no configurada / sin conexión",
-      detail: "getPrismaClient() devolvió null o falta DATABASE_URL.",
-    };
-    const { html, text } = buildAlertEmail({ status: "critical", issues: [issue], actions: [], when });
-    await sendSystemEmail({ subject: "PrecioRadar · ALERTA Crítico (DB)", html, text });
-    return { status: "database_unavailable", emailStatus: "attempted" };
+    const suppressed = await wasRecentlyAlertedFallback("db_down", deps?.skipFallbackDedupe);
+    let emailStatus = "suppressed";
+    let emailError: string | undefined;
+    if (!suppressed) {
+      const when = new Date();
+      const issue: Issue = {
+        key: "db_down",
+        area: "database",
+        severity: "critical",
+        title: "Base de datos no configurada / sin conexión",
+        detail: "getPrismaClient() devolvió null o falta DATABASE_URL.",
+      };
+      const { html, text } = buildAlertEmail({ status: "critical", issues: [issue], actions: [], when });
+      const email = await sendEmail({
+        subject: "PrecioRadar · ALERTA Crítico (DB)",
+        html,
+        text,
+      }).catch((err) => ({ status: "failed" as const, error: err instanceof Error ? err.message : String(err) }));
+      emailStatus = email.status;
+      if (email.status === "failed") emailError = email.error;
+    }
+    return { status: "database_unavailable", emailStatus, emailError, suppressed, issues: 1 };
   }
 
   try {
-    const { issues } = await runChecks(prisma);
+    const { issues, snapshots } = await runChecks(prisma, deps);
+    const dbOk = snapshots.db.ok;
     const critical = issues.filter((i) => SEVERITY_ORDER[i.severity] >= SEVERITY_ORDER.fail);
 
-    // Acciones seguras (se aplican aunque el email se deduplique).
-    const actions = await applySafeActions(prisma, issues);
+    // Acciones seguras solo si la base está accesible.
+    const actions = dbOk ? await applySafeActions(prisma, issues) : [];
 
     if (critical.length === 0) {
-      await logHealth(prisma, {
-        reportType: "health-watch",
-        status: maxSeverity(issues.map((i) => i.severity)),
-        summary: `Health-watch OK: ${issues.length} avisos menores, ${actions.length} acciones.`,
-        detectedErrors: issues,
-        actionsTaken: actions,
-        emailSent: false,
-      });
+      if (dbOk) {
+        await logHealth(prisma, {
+          reportType: "health-watch",
+          status: maxSeverity(issues.map((i) => i.severity)),
+          summary: `Health-watch OK: ${issues.length} avisos menores, ${actions.length} acciones.`,
+          detectedErrors: issues,
+          actionsTaken: actions,
+          emailSent: false,
+        });
+      }
       return { status: maxSeverity(issues.map((i) => i.severity)) || "ok", issues: issues.length, actions: actions.length };
     }
 
     const status = maxSeverity(critical.map((i) => i.severity));
     const dedupeKey = critical.map((i) => i.key).sort().join("|");
-    const alreadyAlerted = await wasRecentlyAlerted(prisma, dedupeKey);
+    const alreadyAlerted = await wasRecentlyAlerted(prisma, dedupeKey, dbOk, deps?.skipFallbackDedupe);
 
     let emailStatus = "suppressed";
     let emailError: string | undefined;
     if (!alreadyAlerted) {
       const { html, text } = buildAlertEmail({ status, issues: critical, actions, when: new Date() });
-      const email = await sendSystemEmail({
+      const email = await sendEmail({
         subject: `PrecioRadar · ALERTA ${SEVERITY_LABEL[status]}`,
         html,
         text,
-      });
+      }).catch((err) => ({ status: "failed" as const, error: err instanceof Error ? err.message : String(err) }));
       emailStatus = email.status;
       if (email.status === "failed") {
         emailError = email.error;
@@ -812,20 +1129,49 @@ export async function runHealthWatch(): Promise<MonitoringResult> {
       }
     }
 
-    await logHealth(prisma, {
-      reportType: "exception",
-      status,
-      summary: `Excepción ${SEVERITY_LABEL[status]}: ${critical.map((i) => i.title).join("; ")}`.slice(0, 1000),
-      detectedErrors: critical,
-      actionsTaken: actions,
-      recommendations: buildRecommendations(critical).join(" | "),
-      dedupeKey,
-      emailSent: emailStatus === "sent",
-    });
+    if (dbOk) {
+      await logHealth(prisma, {
+        reportType: "exception",
+        status,
+        summary: `Excepción ${SEVERITY_LABEL[status]}: ${critical.map((i) => i.title).join("; ")}`.slice(0, 1000),
+        detectedErrors: critical,
+        actionsTaken: actions,
+        recommendations: buildRecommendations(critical).join(" | "),
+        dedupeKey,
+        emailSent: emailStatus === "sent",
+      });
+    }
 
-    return { status, emailStatus, emailError, issues: critical.length, actions: actions.length, suppressed: alreadyAlerted };
+    return {
+      status: dbOk ? status : "database_unavailable",
+      emailStatus,
+      emailError,
+      issues: critical.length,
+      actions: actions.length,
+      suppressed: alreadyAlerted,
+    };
   } catch (error) {
     logger.error("Health watch failed.", { error, route: "monitoringService.runHealthWatch" });
-    return { status: "error" };
+    const suppressed = await wasRecentlyAlertedFallback("health_watch_error", deps?.skipFallbackDedupe);
+    let emailStatus = "suppressed";
+    let emailError: string | undefined;
+    if (!suppressed) {
+      const issue: Issue = {
+        key: "health_watch_error",
+        area: "cron",
+        severity: "critical",
+        title: "Error inesperado en health-watch",
+        detail: (error instanceof Error ? error.message : String(error)).slice(0, 300),
+      };
+      const { html, text } = buildAlertEmail({ status: "critical", issues: [issue], actions: [], when: new Date() });
+      const email = await sendEmail({
+        subject: "PrecioRadar · ALERTA Crítico (health-watch)",
+        html,
+        text,
+      }).catch((err) => ({ status: "failed" as const, error: err instanceof Error ? err.message : String(err) }));
+      emailStatus = email.status;
+      if (email.status === "failed") emailError = email.error;
+    }
+    return { status: "error", emailStatus, emailError, suppressed };
   }
 }

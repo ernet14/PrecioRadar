@@ -3,7 +3,7 @@ import { logger } from "@/lib/logger";
 
 export type CompactionResult =
   | { status: "skipped"; reason: string }
-  | { status: "completed"; deleted: number; durationMs: number };
+  | { status: "completed"; deleted: number; logsPruned?: { providerLog: number; systemHealthLog: number; discoveryJob: number }; durationMs: number };
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -88,27 +88,68 @@ async function compactRange(
   return Number(result ?? 0);
 }
 
+const LOG_PRUNE_BATCH = 5_000;
+
+async function pruneOperationalLogs(
+  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+): Promise<{ providerLog: number; systemHealthLog: number; discoveryJob: number }> {
+  const providerCutoff = daysAgo(30);
+  const healthCutoff = daysAgo(90);
+  const discoveryCutoff = daysAgo(14);
+
+  const [providerLog, systemHealthLog, discoveryJob] = await Promise.all([
+    prisma.$executeRaw`
+      WITH victim AS (
+        SELECT id FROM "ProviderLog" WHERE "createdAt" < ${providerCutoff} LIMIT ${LOG_PRUNE_BATCH}
+      )
+      DELETE FROM "ProviderLog" WHERE id IN (SELECT id FROM victim)
+    `.catch(() => 0),
+    prisma.$executeRaw`
+      WITH victim AS (
+        SELECT id FROM "SystemHealthLog" WHERE "createdAt" < ${healthCutoff} LIMIT ${LOG_PRUNE_BATCH}
+      )
+      DELETE FROM "SystemHealthLog" WHERE id IN (SELECT id FROM victim)
+    `.catch(() => 0),
+    prisma.$executeRaw`
+      WITH victim AS (
+        SELECT id FROM "DiscoveryJob"
+        WHERE status IN ('done', 'completed', 'dead') AND "updatedAt" < ${discoveryCutoff}
+        LIMIT ${LOG_PRUNE_BATCH}
+      )
+      DELETE FROM "DiscoveryJob" WHERE id IN (SELECT id FROM victim)
+    `.catch(() => 0),
+  ]);
+
+  return {
+    providerLog: Number(providerLog ?? 0),
+    systemHealthLog: Number(systemHealthLog ?? 0),
+    discoveryJob: Number(discoveryJob ?? 0),
+  };
+}
+
 export async function compactPriceHistory(): Promise<CompactionResult> {
   const prisma = getPrismaClient();
   if (!prisma) {
     return { status: "skipped", reason: "DATABASE_URL no configurado." };
   }
 
-  if (await recentlyCompacted(prisma)) {
-    return { status: "skipped", reason: "Compaction ya corrió en las últimas 24h." };
-  }
-
+  let job: { id: string } | null = null;
   const jobStart = Date.now();
-  const job = await prisma.scrapeJob.create({
-    data: {
-      provider: "internal",
-      action: "compactHistory",
-      status: "running",
-    },
-    select: { id: true },
-  });
 
   try {
+    if (await recentlyCompacted(prisma)) {
+      return { status: "skipped", reason: "Compaction ya corrió en las últimas 24h." };
+    }
+
+    job = await prisma.scrapeJob.create({
+      data: {
+        provider: "internal",
+        action: "compactHistory",
+        status: "running",
+      },
+      select: { id: true },
+    });
+
     const now = new Date();
     const dailyFrom = daysAgo(STAGE_WEEKLY_START_DAYS);
     const dailyTo = daysAgo(STAGE_DAILY_START_DAYS);
@@ -120,6 +161,7 @@ export async function compactPriceHistory(): Promise<CompactionResult> {
     const dailyDeleted = await compactRange(prisma, "day", dailyFrom, dailyTo);
     const weeklyDeleted = await compactRange(prisma, "week", weeklyFrom, weeklyTo);
     const monthlyDeleted = await compactRange(prisma, "month", monthlyFrom, monthlyTo);
+    const logsPruned = await pruneOperationalLogs(prisma);
 
     const totalDeleted = dailyDeleted + weeklyDeleted + monthlyDeleted;
     const durationMs = Date.now() - jobStart;
@@ -137,24 +179,29 @@ export async function compactPriceHistory(): Promise<CompactionResult> {
           dailyDeleted,
           weeklyDeleted,
           monthlyDeleted,
+          logsPruned,
           completedAt: now.toISOString(),
         },
       },
     });
 
-    return { status: "completed", deleted: totalDeleted, durationMs };
+    return { status: "completed", deleted: totalDeleted, logsPruned, durationMs };
   } catch (error) {
     logger.error("Unable to compact price history.", { error });
 
-    await prisma.scrapeJob.update({
-      where: { id: job.id },
-      data: {
-        status: "error",
-        errors: 1,
-        finishedAt: new Date(),
-        durationMs: Date.now() - jobStart,
-      },
-    });
+    if (job) {
+      await prisma.scrapeJob
+        .update({
+          where: { id: job.id },
+          data: {
+            status: "error",
+            errors: 1,
+            finishedAt: new Date(),
+            durationMs: Date.now() - jobStart,
+          },
+        })
+        .catch(() => {});
+    }
 
     return { status: "skipped", reason: "Error durante la compaction." };
   }

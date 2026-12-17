@@ -16,9 +16,14 @@ async function handle(request: Request) {
 
   const result = await runHealthWatch();
 
-  // health-watch nunca devuelve 5xx aunque detecte fallas: el objetivo es que
-  // el propio chequeo no se marque como caído. Reporta el estado en el body.
-  return Response.json(result, { headers: noStoreHeaders });
+  const httpStatus =
+    result.status === "database_unavailable" || result.status === "critical"
+      ? 503
+      : result.status === "error"
+        ? 500
+        : 200;
+
+  return Response.json(result, { headers: noStoreHeaders, status: httpStatus });
 }
 
 export async function GET(request: Request) {
