@@ -4,6 +4,9 @@
 > proyecto versionado en el repo (distinto de la memoria cross-sesión del agente, que vive
 > fuera del repo).
 
+## 2026-12-17 — Promos y eventos
+- El calendario sigue el día argentino. Los destacados de MODO enlazan a sus condiciones y no modifican precios, alertas ni BankPromo. Los precios recientes requieren una captura coincidente en las últimas 24 horas.
+
 ## 2026-12-17 — Fallo explícito sin `CRON_SECRET`, alerta visible y deduplicación intradía de discovery
 - `scheduled-automation.yml` ahora falla con `exit 1` si falta `CRON_SECRET` (manteniendo `AUTOMATION_PAUSED="true"` como pausa silenciosa), escribe `$GITHUB_STEP_SUMMARY` y abre/cierra automáticamente un issue deduplicado (`automation-alert`) en GitHub Issues sin exponer cuerpos de respuesta ni secretos en el repo público; `/admin/monitor` suma banner de alerta si hay 0 corridas en 24 h, `starved7d >= 100` o discovery fallando.
 - `enqueueDiscoveryJob` suma `skipIfCompletedSince` para que `seedDiscoveryJobs` no resetee jobs `done`/`failed`/`dead` del mismo día UTC (protegiendo el presupuesto diario de 20 tareas y el avance a nuevas tiendas), `maxCrawlPages` pasa a 20 y `discovery?action=both` no siembra si `DISCOVERY_QUEUE_ENABLED !== "true"`.

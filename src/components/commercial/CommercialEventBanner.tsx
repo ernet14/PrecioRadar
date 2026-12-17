@@ -1,32 +1,16 @@
 import Link from "next/link";
-import { getRelevantEvent } from "@/data/commercialEvents";
+import { argentinaDay, getRelevantEvent } from "@/data/commercialEvents";
 
-const dayMs = 24 * 60 * 60 * 1000;
-
-function parseLocalDate(value: string, endOfDay = false) {
-  return new Date(`${value}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}`);
-}
-
-function getEventStatus(now: Date) {
+export function CommercialEventBanner({
+  now = new Date(),
+  action = { href: "/promos-hoy", label: "Ver promos y precios" },
+}: {
+  now?: Date;
+  action?: { href: string; label: string };
+}) {
   const event = getRelevantEvent(now);
   if (!event) return null;
-
-  const start = parseLocalDate(event.start);
-  const end = parseLocalDate(event.end, true);
-  const active = now >= start && now <= end;
-  const daysUntilStart = Math.max(
-    0,
-    Math.ceil((start.getTime() - now.getTime()) / dayMs),
-  );
-
-  return { active, daysUntilStart, event };
-}
-
-export function CommercialEventBanner({ now = new Date() }: { now?: Date }) {
-  const status = getEventStatus(now);
-  if (!status) return null;
-
-  const { active, event } = status;
+  const active = argentinaDay(now) >= event.start;
 
   return (
     <section className="border-y border-amber-200 bg-amber-50">
@@ -36,16 +20,14 @@ export function CommercialEventBanner({ now = new Date() }: { now?: Date }) {
             {active ? "Evento activo" : "Evento próximo"}
           </p>
           <p className="mt-1 text-sm font-semibold text-slate-950 sm:text-base">
-            {active
-              ? `${event.name}: compará precios e historial antes de decidir.`
-              : `${event.name}: preparate para comprar con más contexto.`}
+            {event.name} · Compará precios e historial antes de comprar.
           </p>
         </div>
         <Link
           className="inline-flex h-11 shrink-0 items-center justify-center rounded-lg bg-slate-950 px-4 text-sm font-semibold text-white transition hover:bg-slate-800"
-          href="/promos-hoy"
+          href={action.href}
         >
-          Revisar promos confirmadas
+          {action.label}
         </Link>
       </div>
     </section>

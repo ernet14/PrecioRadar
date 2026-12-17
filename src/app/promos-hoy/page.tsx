@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { Container } from "@/components/layout/Container";
 import { CommercialEventBanner } from "@/components/commercial/CommercialEventBanner";
+import { BankPortals, ModoHighlights, RecentStorePrices } from "@/components/commercial/PromoHighlights";
+import { argentinaDay, getRelevantEvent } from "@/data/commercialEvents";
+import { getModoHighlights, getRecentStorePrices } from "@/services/promoHighlights";
 import { Card } from "@/components/ui/Card";
 import { formatDate } from "@/lib/utils";
 import { getAbsoluteUrl } from "@/lib/seo/site";
@@ -12,7 +15,8 @@ import {
   getPromoEntityLogoUrl,
 } from "@/services/bankPromoService";
 
-export const dynamic = "force-dynamic";
+// Resolver el día y el catálogo en cada visita. Sólo MODO se cachea por hora.
+export const revalidate = 0;
 
 export const metadata: Metadata = {
   title: "Promos bancarias hoy en Argentina",
@@ -40,8 +44,23 @@ function scopeLabel(promo: {
 }
 
 export default async function PromosHoyPage() {
-  const today = new Date();
-  const promos = await getActivePromosForDate({ date: today });
+  const now = new Date();
+  const today = new Date(`${argentinaDay(now)}T12:00:00`);
+  const event = getRelevantEvent(now);
+  const [promos, highlights, prices] = await Promise.all([
+    getActivePromosForDate({ date: today }),
+    getModoHighlights(now),
+    getRecentStorePrices(now),
+  ]);
+  const sources = new Set(promos.map((promo) => promo.sourceUrl));
+  const modo = highlights.filter((promo) => !sources.has(promo.url)).slice(0, 6);
+  const action = modo.some((promo) => promo.seasonal)
+    ? { href: "#destacadas", label: "Ver promos del evento" }
+    : promos.length
+      ? { href: "#confirmadas", label: "Ver promos de hoy" }
+      : modo.length
+        ? { href: "#destacadas", label: "Ver promos de MODO" }
+        : { href: "#bancos", label: "Consultar bancos" };
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "ItemList",
@@ -59,34 +78,32 @@ export default async function PromosHoyPage() {
   };
 
   return (
-    <main className="bg-[#f4f7fb] py-10 text-slate-950">
-      <script
+    <main className="bg-[#f4f7fb] pb-10 text-slate-950">
+      {promos.length > 0 && <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
-      />
-      <CommercialEventBanner now={today} />
-      <Container className="space-y-8">
-        <section className="rounded-3xl bg-slate-950 p-6 text-white shadow-[0_24px_60px_rgba(15,23,42,0.18)] md:p-8">
+      />}
+      <CommercialEventBanner now={now} action={action} />
+      <Container className="space-y-6 pt-4 sm:space-y-8 sm:pt-6">
+        <section className="bg-hero-glow rounded-3xl p-5 text-white shadow-lg sm:p-6 md:px-8">
           <p className="text-sm font-semibold text-emerald-200">
-            Actualizado {formatDate(today)}
+            Argentina · {formatDate(today)}
           </p>
-          <h1 className="mt-3 text-3xl font-bold tracking-tight md:text-4xl">
+          <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl md:text-4xl">
             Promos bancarias hoy
           </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300 md:text-base">
-            Descuentos, reintegros y cuotas disponibles para comparar el precio
-            final antes de comprar.
+          <p className="mt-2 text-sm leading-6 text-slate-200 md:text-base">
+            Revisá los beneficios de tu banco antes de comprar.
           </p>
-          <p className="mt-4 max-w-2xl text-xs leading-5 text-slate-400">
-            Información orientativa, sujeta a cambios sin previo aviso. No somos
-            el emisor de estas promociones ni tenemos relación con los bancos o
-            billeteras mencionados: verificá las condiciones en la fuente oficial
-            antes de comprar.
-          </p>
+          <nav aria-label="Secciones de promociones" className="mt-4 flex flex-wrap gap-x-5 gap-y-3 text-sm font-semibold text-indigo-100">
+            <a href="#bancos" className="hover:underline">Ver bancos ↓</a>
+            <a href="#precios" className="hover:underline">Comparar precios ↓</a>
+          </nav>
         </section>
 
-        {promos.length > 0 ? (
-          <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {promos.length > 0 && (
+          <section id="confirmadas" className="grid scroll-mt-24 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <h2 className="col-span-full text-2xl font-bold tracking-tight">Confirmadas para hoy</h2>
             {promos.map((promo) => (
               <Card
                 className="flex h-full flex-col justify-between border-slate-200 p-5 shadow-[0_14px_34px_rgba(15,23,42,0.05)]"
@@ -108,9 +125,9 @@ export default async function PromosHoyPage() {
                         width={28}
                       />
                     ) : null}
-                    <h2 className="text-xl font-bold text-slate-950">
+                    <h3 className="text-xl font-bold text-slate-950">
                       {promo.entity}
-                    </h2>
+                    </h3>
                   </div>
                   <p className="mt-2 text-sm font-semibold text-slate-700">
                     {formatPromoBenefit(promo)}
@@ -142,12 +159,14 @@ export default async function PromosHoyPage() {
               </Card>
             ))}
           </section>
-        ) : (
-          <Card className="border-dashed border-slate-200 p-6 text-sm text-slate-500">
-            Por ahora no tenemos promos bancarias confirmadas para hoy. Volvé a
-            revisar: actualizamos el calendario seguido.
-          </Card>
         )}
+        {modo.length > 0 && <ModoHighlights promos={modo} eventName={event?.name} />}
+        <BankPortals empty={!promos.length && !modo.length} />
+        <RecentStorePrices prices={prices} />
+        <p className="text-xs leading-5 text-slate-500">
+          PrecioRadar no emite estas promociones ni tiene relación con las entidades mencionadas.
+          Los beneficios pueden cambiar. Verificá la vigencia y las condiciones en la fuente oficial antes de comprar.
+        </p>
       </Container>
     </main>
   );

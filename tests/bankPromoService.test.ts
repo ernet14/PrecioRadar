@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { argentinaDay, getRelevantEvent } from "../src/data/commercialEvents";
+import { parseModoHighlights } from "../src/services/promoHighlights";
 import type { BankPromo } from "../src/generated/prisma/client";
 import type { ProviderProduct } from "../src/providers/stores";
 import {
@@ -8,6 +10,35 @@ import {
   getTopBankPromoOptionsForOffers,
   isPromoEligibleOnDate,
 } from "../src/services/bankPromoService";
+
+test("el calendario del evento se rige por el día argentino (fin inclusivo)", () => {
+  const last = new Date("2026-12-25T02:59:59.999Z");
+  assert.equal(argentinaDay(last), "2026-12-24");
+  assert.equal(getRelevantEvent(last)?.slug, "navidad-2026");
+  assert.notEqual(getRelevantEvent(new Date("2026-12-25T03:00:00Z"))?.slug, "navidad-2026");
+  assert.equal(getRelevantEvent(new Date("2026-03-01T15:00:00Z")), null);
+});
+
+test("MODO prioriza el evento y omite enlaces ajenos, duplicados y fechas no válidas", () => {
+  const now = new Date("2026-12-18T01:00:00Z");
+  const sample = [
+    "Actualizado: 2026-12-18T00:00:00Z",
+    "- [Tienda](https://www.modo.com.ar/promos/tienda): 3 cuotas · Tienda · vigente hasta 2026-12-31",
+    "- [Navidad](https://www.modo.com.ar/promos/fiestas): 10% de reintegro · Tienda B · vigente hasta 2026-12-17",
+    "- [Duplicada](https://www.modo.com.ar/promos/tienda): 6 cuotas · Tienda · vigente hasta 2026-12-31",
+    "- [Vencida](https://www.modo.com.ar/promos/vieja): 3 cuotas · Tienda · vigente hasta 2026-12-16",
+    "- [Ajena](https://www.modo.com.ar.example.org/promos/otra): 3 cuotas · Otra · vigente hasta 2026-12-31",
+    "- [Inválida](https://www.modo.com.ar/promos/error): 3 cuotas · Otra · vigente hasta 2027-02-30",
+    "Sin fecha",
+  ].join("\n");
+  const result = parseModoHighlights(sample, now);
+  assert.deepEqual(result.map((promo) => promo.title), ["Navidad", "Tienda"]);
+  assert.equal(result[0].seasonal, true);
+  assert.equal(result[1].seasonal, false);
+  assert.equal(result[0].benefit, "10% de reintegro");
+  assert.deepEqual(parseModoHighlights(sample, new Date("2026-12-19T02:00:00Z")), []);
+  assert.deepEqual(parseModoHighlights("Servicio no disponible", now), []);
+});
 
 function makePromo(overrides: Partial<BankPromo> = {}): BankPromo {
   return {

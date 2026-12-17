@@ -22,9 +22,13 @@ export const commercialEvents: CommercialEvent[] = [
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-function parseDate(value: string): number {
-  // Mediodía UTC para evitar corrimientos por zona horaria.
-  return new Date(`${value}T12:00:00.000Z`).getTime();
+const argentinaCalendar = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/Argentina/Buenos_Aires",
+});
+
+/** Día comercial en Argentina, YYYY-MM-DD, incluso si el servidor corre en UTC. */
+export function argentinaDay(now: Date): string {
+  return argentinaCalendar.format(now);
 }
 
 /**
@@ -36,16 +40,11 @@ export function getRelevantEvent(
   now: Date = new Date(),
   windowDays = 21,
 ): CommercialEvent | null {
-  const nowMs = now.getTime();
+  const today = argentinaDay(now);
+  const lastDay = Date.parse(today) + windowDays * DAY_MS;
 
   for (const event of commercialEvents) {
-    const start = parseDate(event.start);
-    const end = parseDate(event.end) + DAY_MS; // fin inclusive
-
-    const isActive = nowMs >= start && nowMs <= end;
-    const startsSoon = start >= nowMs && start - nowMs <= windowDays * DAY_MS;
-
-    if (isActive || startsSoon) {
+    if (event.end >= today && Date.parse(event.start) <= lastDay) {
       return event;
     }
   }
