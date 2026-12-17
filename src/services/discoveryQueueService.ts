@@ -4,12 +4,14 @@ import { logger } from "@/lib/logger";
 import { getPrismaClient } from "@/lib/prisma";
 import { publicTerms } from "@/lib/searchTerms";
 import { isFoodProduct } from "@/data/categories";
+import { getRelevantEvents, normalizeEventText } from "@/data/commercialEvents";
 import {
   catalogApiProviders,
   providerByStoreSlug,
   registryBySlug,
   storeRegistry,
 } from "@/providers/stores";
+import { getCommercialEventOverrides } from "@/services/commercialEventSyncService";
 import { persistSearchResults } from "@/services/priceSnapshotService";
 import { searchProducts } from "@/services/searchService";
 
@@ -116,6 +118,7 @@ export async function recoverStaleLocks(now = new Date()): Promise<number> {
 /**
  * Siembra jobs prioritarios en `DiscoveryJob`:
  * 1) Productos con 1 sola tienda (priorizando más buscados).
+ * 1b) Búsquedas curadas de eventos comerciales activos o próximos (≤ 21 días) con poca cobertura.
  * 2) Búsquedas recientes sin resultados.
  * 3) Páginas rotativas de catálogo público (VTEX / WooCommerce / Shopify).
  * 4) Recuperación de tiendas con `blockedUntil` vencido.
@@ -123,6 +126,7 @@ export async function recoverStaleLocks(now = new Date()): Promise<number> {
 export async function seedDiscoveryJobs(opts?: {
   now?: Date;
   maxSingleStore?: number;
+  maxEventQueries?: number;
   maxZeroResult?: number;
   maxCrawlPages?: number;
 }) {
@@ -170,6 +174,60 @@ export async function seedDiscoveryJobs(opts?: {
       priority: 80,
       skipIfCompletedSince: since24h,
     });
+  }
+
+  // 1b) Búsquedas previas a eventos comerciales (activos o dentro de 21 días) sin suficiente cobertura.
+  // Reutiliza los overrides cacheados (cero requests HTTP externos) y respeta el presupuesto diario.
+  const maxEventQueries = Math.max(0, opts?.maxEventQueries ?? 6);
+  if (maxEventQueries > 0) {
+    const overrides = await getCommercialEventOverrides().catch(() => ({}));
+    const upcomingEvents = getRelevantEvents(now, 21, overrides);
+    const seenEventQueries = new Set<string>();
+    const since7d = new Date(now.getTime() - 7 * 86_400_000);
+    let queuedEventQueries = 0;
+
+    for (const event of upcomingEvents) {
+      if (queuedEventQueries >= maxEventQueries) break;
+      for (const rawQuery of event.discoveryQueries) {
+        if (queuedEventQueries >= maxEventQueries) break;
+        const q = publicTerms(rawQuery);
+        if (!q || q.length < 3 || seenEventQueries.has(q)) continue;
+        seenEventQueries.add(q);
+        const tokens = normalizeEventText(q)
+          .split(" ")
+          .filter((token) => token.length >= 2)
+          .slice(0, 5);
+        if (tokens.length === 0) continue;
+
+        const existingCount = await prisma.product
+          .count({
+            where: {
+              isDemo: false,
+              deletedAt: null,
+              offers: { some: { isDemo: false, available: true, price: { gt: 0 } } },
+              AND: tokens.map((token) => ({ normalizedName: { contains: token } })),
+            },
+          })
+          .catch(() => 0);
+
+        if (existingCount >= 2) continue;
+
+        const res = await enqueueDiscoveryJob({
+          jobType: "search_query",
+          dedupeKey: `event:${event.slug}:${q}`,
+          payload: { query: q, eventSlug: event.slug },
+          priority: 75,
+          skipIfCompletedSince: since7d,
+        });
+        if (res.ok) {
+          queuedEventQueries += 1;
+          if (!res.deduplicated) {
+            enqueued += 1;
+            byType.search_query = (byType.search_query ?? 0) + 1;
+          }
+        }
+      }
+    }
   }
 
   // 2) Búsquedas sin resultados en los últimos 7 días.

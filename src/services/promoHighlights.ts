@@ -388,7 +388,7 @@ export async function getEventStorePrices(
           recordedAt: { gte: since60d, lte: now },
         },
         select: { offerId: true, price: true, recordedAt: true, source: true },
-        orderBy: { recordedAt: "asc" },
+        orderBy: { recordedAt: "desc" },
         take: 4000,
       }),
       prisma.productOffer.findMany({
@@ -417,7 +417,12 @@ export async function getEventStorePrices(
         isDemo: false,
       });
       historyByOffer.set(row.offerId, list);
-      latestByOffer.set(row.offerId, { price: numericPrice, recordedAt: row.recordedAt });
+      if (!latestByOffer.has(row.offerId)) {
+        latestByOffer.set(row.offerId, { price: numericPrice, recordedAt: row.recordedAt });
+      }
+    }
+    for (const list of historyByOffer.values()) {
+      list.reverse();
     }
 
     const storesByProduct = new Map<string, Set<string>>();
