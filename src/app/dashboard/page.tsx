@@ -18,7 +18,7 @@ import { Card } from "@/components/ui/Card";
 import { TrackingFeedback } from "@/components/product/TrackingFeedback";
 import { OutboundOfferLink } from "@/components/analytics/OutboundOfferLink";
 import { PushToggle } from "@/components/pwa/PushToggle";
-import { requireUser } from "@/lib/supabase/auth";
+import { isAdmin, requireUser } from "@/lib/supabase/auth";
 import { formatDate } from "@/lib/utils";
 import { buildOfferClickHref } from "@/services/clickTrackingService";
 import { syncAuthUserToPrisma } from "@/services/userSyncService";
@@ -365,8 +365,9 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   const trackingStatus = getSearchParam(params.tracking);
   const accountStatus = normalizeAccountStatus(getSearchParam(params.account));
   await syncAuthUserToPrisma(user);
-  const trackingOverview = await getTrackingOverviewForUser(user.id);
-  const alertOverview = await getAlertOverviewForUser(user.id);
+  const admin = isAdmin(user);
+  const trackingOverview = await getTrackingOverviewForUser(user.id, { isAdmin: admin });
+  const alertOverview = await getAlertOverviewForUser(user.id, { isAdmin: admin });
   const trackedProducts =
     trackingOverview.status === "ready" ? await listTrackedProducts(user.id) : [];
   const alerts = alertOverview.status === "ready" ? await listUserAlerts(user.id) : [];
@@ -408,8 +409,14 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
               </p>
             </div>
             <div className="rounded-2xl border border-white/10 bg-white/10 p-4 text-sm text-slate-200">
-              <p className="font-semibold text-white">Plan gratis</p>
-              <p className="mt-1">Hasta 2 ofertas seguidas y alertas MVP.</p>
+              <p className="font-semibold text-white">
+                {admin ? "Cuenta administrador" : "Plan gratis"}
+              </p>
+              <p className="mt-1">
+                {admin
+                  ? `Sin límite comercial (tope técnico: ${trackingOverview.limit} ofertas y ${alertOverview.limit} alertas).`
+                  : `Hasta ${trackingOverview.limit} ofertas seguidas y ${alertOverview.limit} alertas activas.`}
+              </p>
             </div>
           </div>
         </section>
@@ -428,7 +435,9 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
           <SummaryCard
             description={
               alertOverview.status === "ready"
-                ? `Limite gratis: ${alertOverview.limit} alertas activas.`
+                ? admin
+                  ? `Tope técnico: ${alertOverview.limit} alertas activas.`
+                  : `Límite gratis: ${alertOverview.limit} alertas activas.`
                 : "No pudimos leer el estado de alertas."
             }
             label="Alertas activas"

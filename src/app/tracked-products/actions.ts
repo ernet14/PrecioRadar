@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/supabase/auth";
+import { getCurrentUser, isAdmin } from "@/lib/supabase/auth";
 import { syncAuthUserToPrisma } from "@/services/userSyncService";
 import {
   followProduct,
@@ -73,7 +73,9 @@ export async function followProductAction(formData: FormData) {
 
   await syncAuthUserToPrisma(user);
 
-  const result = await followProduct(user.id, parsed.data.slug, parsed.data.offerKey);
+  const result = await followProduct(user.id, parsed.data.slug, parsed.data.offerKey, {
+    isAdmin: isAdmin(user),
+  });
   revalidatePath("/dashboard");
   revalidatePath(getRevalidationPath(returnTo));
   redirectWithTrackingStatus(returnTo, mapFollowStatus(result));

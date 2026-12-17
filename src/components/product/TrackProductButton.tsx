@@ -113,7 +113,9 @@ export function TrackProductButton({
           Limite alcanzado
         </Button>
         <p className="text-xs font-medium text-slate-500">
-          Gratis permite hasta {trackingOverview.limit} ofertas seguidas.
+          {trackingOverview.isAdmin
+            ? `Tope técnico de seguridad: ${trackingOverview.limit} ofertas seguidas.`
+            : `Gratis permite hasta ${trackingOverview.limit} ofertas seguidas.`}
         </p>
       </div>
     );

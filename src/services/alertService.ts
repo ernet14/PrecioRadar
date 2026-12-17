@@ -15,6 +15,12 @@ import {
 } from "@/services/productService";
 
 export const FREE_ACTIVE_ALERT_LIMIT = 3;
+/** Tope técnico de seguridad y consumo para cuentas admin verificadas (sin límite comercial). */
+export const ADMIN_ACTIVE_ALERT_LIMIT = 100;
+
+export function getActiveAlertLimit(isAdmin = false): number {
+  return isAdmin ? ADMIN_ACTIVE_ALERT_LIMIT : FREE_ACTIVE_ALERT_LIMIT;
+}
 export const ALERT_NOTIFICATION_COOLDOWN_HOURS = 24;
 export const ALERT_PERCENTAGE_LOOKBACK_DAYS = 90;
 
@@ -32,7 +38,7 @@ export type CreateAlertInput =
 
 export type CreateAlertResult =
   | { status: "created" }
-  | { status: "limit_reached"; limit: typeof FREE_ACTIVE_ALERT_LIMIT }
+  | { status: "limit_reached"; limit: number }
   | { status: "not_found" }
   | { status: "invalid" }
   | { status: "database_unavailable"; reason: string }
@@ -42,7 +48,7 @@ export type UpdateAlertStatusResult =
   | { status: "paused" }
   | { status: "reactivated" }
   | { status: "deleted" }
-  | { status: "limit_reached"; limit: typeof FREE_ACTIVE_ALERT_LIMIT }
+  | { status: "limit_reached"; limit: number }
   | { status: "not_found" }
   | { status: "database_unavailable"; reason: string }
   | { status: "error" };
@@ -65,19 +71,22 @@ export type UserAlertListItem = {
 export type AlertOverview =
   | {
       status: "anonymous";
-      limit: typeof FREE_ACTIVE_ALERT_LIMIT;
+      limit: number;
+      isAdmin?: boolean;
       activeCount: 0;
       reason?: string;
     }
   | {
       status: "ready";
-      limit: typeof FREE_ACTIVE_ALERT_LIMIT;
+      limit: number;
+      isAdmin?: boolean;
       activeCount: number;
       reason?: string;
     }
   | {
       status: "unavailable";
-      limit: typeof FREE_ACTIVE_ALERT_LIMIT;
+      limit: number;
+      isAdmin?: boolean;
       activeCount: 0;
       reason: string;
     };
@@ -359,7 +368,10 @@ function trackEmailResult(
 
 export async function getAlertOverviewForUser(
   userId: string | null | undefined,
+  opts?: { isAdmin?: boolean },
 ): Promise<AlertOverview> {
+  const admin = Boolean(opts?.isAdmin);
+  const limit = getActiveAlertLimit(admin);
   if (!userId) {
     return {
       status: "anonymous",
@@ -373,7 +385,8 @@ export async function getAlertOverviewForUser(
   if (!prisma) {
     return {
       status: "unavailable",
-      limit: FREE_ACTIVE_ALERT_LIMIT,
+      limit,
+      isAdmin: admin,
       activeCount: 0,
       reason: missingDatabaseReason,
     };
@@ -382,14 +395,16 @@ export async function getAlertOverviewForUser(
   try {
     return {
       status: "ready",
-      limit: FREE_ACTIVE_ALERT_LIMIT,
+      limit,
+      isAdmin: admin,
       activeCount: await countActiveAlerts(userId),
     };
   } catch (error) {
     logger.error("Unable to load alert overview.", { error });
     return {
       status: "unavailable",
-      limit: FREE_ACTIVE_ALERT_LIMIT,
+      limit,
+      isAdmin: admin,
       activeCount: 0,
       reason:
         "No pudimos leer Alert. Verifica que el schema Prisma este aplicado en Supabase.",
@@ -400,6 +415,7 @@ export async function getAlertOverviewForUser(
 export async function createAlert(
   userId: string,
   input: CreateAlertInput,
+  opts?: { isAdmin?: boolean },
 ): Promise<CreateAlertResult> {
   const prisma = getPrismaClient();
 
@@ -419,9 +435,10 @@ export async function createAlert(
     }
 
     const activeAlertCount = await countActiveAlerts(userId);
+    const limit = getActiveAlertLimit(Boolean(opts?.isAdmin));
 
-    if (activeAlertCount >= FREE_ACTIVE_ALERT_LIMIT) {
-      return { status: "limit_reached", limit: FREE_ACTIVE_ALERT_LIMIT };
+    if (activeAlertCount >= limit) {
+      return { status: "limit_reached", limit };
     }
 
     await prisma.alert.create({
@@ -474,6 +491,7 @@ export async function pauseAlert(
 export async function reactivateAlert(
   userId: string,
   alertId: string,
+  opts?: { isAdmin?: boolean },
 ): Promise<UpdateAlertStatusResult> {
   const prisma = getPrismaClient();
 
@@ -493,9 +511,10 @@ export async function reactivateAlert(
 
     if (existingAlert.paused) {
       const activeAlertCount = await countActiveAlerts(userId);
+      const limit = getActiveAlertLimit(Boolean(opts?.isAdmin));
 
-      if (activeAlertCount >= FREE_ACTIVE_ALERT_LIMIT) {
-        return { status: "limit_reached", limit: FREE_ACTIVE_ALERT_LIMIT };
+      if (activeAlertCount >= limit) {
+        return { status: "limit_reached", limit };
       }
     }
 

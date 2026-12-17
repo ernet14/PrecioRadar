@@ -76,8 +76,10 @@ export function CreateAlertPanel({
       </p>
       {hasReachedLimit ? (
         <p className="text-xs font-medium leading-5 text-slate-500">
-          Límite de {alertOverview.limit} alertas alcanzado. Pausa o elimina una
-          alerta para crear otra.
+          {alertOverview.isAdmin
+            ? `Tope técnico de seguridad (${alertOverview.limit} alertas activas) alcanzado.`
+            : `Límite de ${alertOverview.limit} alertas alcanzado.`}{" "}
+          Pausá o eliminá una alerta para crear otra.
         </p>
       ) : (
         <>

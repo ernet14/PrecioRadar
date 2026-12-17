@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/supabase/auth";
+import { getCurrentUser, isAdmin } from "@/lib/supabase/auth";
 import { syncAuthUserToPrisma } from "@/services/userSyncService";
 import {
   createAlert,
@@ -116,7 +116,7 @@ export async function createAlertAction(formData: FormData) {
 
   await syncAuthUserToPrisma(user);
 
-  const result = await createAlert(user.id, input);
+  const result = await createAlert(user.id, input, { isAdmin: isAdmin(user) });
   revalidatePath("/alertas");
   revalidatePath("/dashboard");
   revalidatePath(getRevalidationPath(returnTo));
@@ -153,7 +153,9 @@ export async function reactivateAlertAction(formData: FormData) {
     redirect(`/login?next=${encodeURIComponent(returnTo)}`);
   }
 
-  const result = await reactivateAlert(user.id, parsed.data.alertId);
+  const result = await reactivateAlert(user.id, parsed.data.alertId, {
+    isAdmin: isAdmin(user),
+  });
   revalidatePath("/alertas");
   revalidatePath("/dashboard");
   redirectWithAlertStatus(returnTo, mapUpdateStatus(result));

@@ -4,7 +4,7 @@ import { AlertFeedback } from "@/components/alerts/AlertFeedback";
 import { AlertList } from "@/components/alerts/AlertList";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
-import { requireUser } from "@/lib/supabase/auth";
+import { isAdmin, requireUser } from "@/lib/supabase/auth";
 import { syncAuthUserToPrisma } from "@/services/userSyncService";
 import {
   getAlertOverviewForUser,
@@ -67,7 +67,8 @@ export default async function AlertasPage({ searchParams }: AlertasPageProps) {
   const params = await searchParams;
   const alertStatus = getSearchParam(params.alert);
   await syncAuthUserToPrisma(user);
-  const alertOverview = await getAlertOverviewForUser(user.id);
+  const admin = isAdmin(user);
+  const alertOverview = await getAlertOverviewForUser(user.id, { isAdmin: admin });
   const alerts = alertOverview.status === "ready" ? await listUserAlerts(user.id) : [];
   const activeAlerts = alerts.filter((alert) => alert.active && !alert.paused).length;
   const pausedAlerts = alerts.filter((alert) => alert.paused || !alert.active).length;
@@ -91,7 +92,7 @@ export default async function AlertasPage({ searchParams }: AlertasPageProps) {
           <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
             <div className="max-w-3xl">
               <Badge className="border-blue-400/40 bg-blue-400/10 text-blue-100">
-                Privado · plan gratis
+                {admin ? "Privado · administrador" : "Privado · plan gratis"}
               </Badge>
               <h1 className="mt-4 text-3xl font-bold tracking-tight md:text-4xl">
                 Mis alertas
@@ -102,7 +103,9 @@ export default async function AlertasPage({ searchParams }: AlertasPageProps) {
               </p>
             </div>
             <div className="rounded-2xl border border-white/10 bg-white/10 p-5 text-sm text-slate-200">
-              <p className="font-semibold text-white">Límite gratis</p>
+              <p className="font-semibold text-white">
+                {admin ? "Tope técnico" : "Límite gratis"}
+              </p>
               <p className="mt-2 text-3xl font-bold text-white">
                 {alertOverview.status === "ready"
                   ? `${activeAlerts}/${alertOverview.limit}`
@@ -133,10 +136,10 @@ export default async function AlertasPage({ searchParams }: AlertasPageProps) {
           <SummaryCard
             description={
               alertOverview.status === "ready"
-                ? `${availableSlots} lugar${availableSlots === 1 ? "" : "es"} disponible${availableSlots === 1 ? "" : "s"} en el plan gratis.`
+                ? `${availableSlots} lugar${availableSlots === 1 ? "" : "es"} disponible${availableSlots === 1 ? "" : "s"} ${admin ? "(tope técnico de seguridad)" : "en el plan gratis"}.`
                 : "No pudimos leer el límite de alertas."
             }
-            label="Límite gratis"
+            label={admin ? "Tope técnico" : "Límite gratis"}
             tone={limitReached ? "orange" : "neutral"}
             value={
               alertOverview.status === "ready"
@@ -149,8 +152,8 @@ export default async function AlertasPage({ searchParams }: AlertasPageProps) {
         {limitReached ? (
           <Card className="border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-950 shadow-none">
             <span className="font-semibold">Límite alcanzado.</span>{" "}
-            Llegaste al límite de {alertOverview.limit} alertas activas del
-            plan gratis. Podés pausar o eliminar una alerta para crear otra.
+            Llegaste al {admin ? "tope técnico" : "límite"} de {alertOverview.limit} alertas activas
+            {admin ? "" : " del plan gratis"}. Podés pausar o eliminar una alerta para crear otra.
           </Card>
         ) : null}
 

@@ -29,7 +29,7 @@ import { ShareButton } from "@/components/product/ShareButton";
 import { PushToggle } from "@/components/pwa/PushToggle";
 import { computeEquivalentSavings } from "@/lib/pricing";
 import { formatCurrencyARS, formatDate, slugify } from "@/lib/utils";
-import { getCurrentUser } from "@/lib/supabase/auth";
+import { getCurrentUser, isAdmin } from "@/lib/supabase/auth";
 import { buildOfferClickHref } from "@/services/clickTrackingService";
 import {
   getProductDetailResultBySlug,
@@ -523,10 +523,11 @@ export default async function ProductoPage({
   const useDirectStoreLink = lookup.source === "live";
 
   const user = await getCurrentUser();
+  const admin = isAdmin(user);
   const [trackingOverview, alertOverview, allPromos, voteSummary, reviewSummary, reviews] =
     await Promise.all([
-      getTrackingOverviewForUser(user?.id),
-      getAlertOverviewForUser(user?.id),
+      getTrackingOverviewForUser(user?.id, { isAdmin: admin }),
+      getAlertOverviewForUser(user?.id, { isAdmin: admin }),
       getActivePromosForToday(undefined, { categorySlug: product.categorySlug }),
       getVoteSummary({ slug: product.slug, userId: user?.id }),
       getReviewSummary(product.slug),

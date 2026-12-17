@@ -9,11 +9,18 @@ import {
 } from "@/services/productService";
 
 export const FREE_TRACKED_PRODUCT_LIMIT = 2;
+/** Tope técnico de seguridad y consumo para cuentas admin verificadas (sin límite comercial). */
+export const ADMIN_TRACKED_PRODUCT_LIMIT = 100;
+
+export function getTrackedProductLimit(isAdmin = false): number {
+  return isAdmin ? ADMIN_TRACKED_PRODUCT_LIMIT : FREE_TRACKED_PRODUCT_LIMIT;
+}
 
 export type TrackingOverview =
   | {
       status: "anonymous";
-      limit: typeof FREE_TRACKED_PRODUCT_LIMIT;
+      limit: number;
+      isAdmin?: boolean;
       trackedCount: 0;
       trackedSlugs: Set<string>;
       trackedOfferKeys: Set<string>;
@@ -21,7 +28,8 @@ export type TrackingOverview =
     }
   | {
       status: "ready";
-      limit: typeof FREE_TRACKED_PRODUCT_LIMIT;
+      limit: number;
+      isAdmin?: boolean;
       trackedCount: number;
       trackedSlugs: Set<string>;
       trackedOfferKeys: Set<string>;
@@ -29,7 +37,8 @@ export type TrackingOverview =
     }
   | {
       status: "unavailable";
-      limit: typeof FREE_TRACKED_PRODUCT_LIMIT;
+      limit: number;
+      isAdmin?: boolean;
       trackedCount: 0;
       trackedSlugs: Set<string>;
       trackedOfferKeys: Set<string>;
@@ -39,7 +48,7 @@ export type TrackingOverview =
 export type FollowProductResult =
   | { status: "tracked" }
   | { status: "already_tracked" }
-  | { status: "limit_reached"; limit: typeof FREE_TRACKED_PRODUCT_LIMIT }
+  | { status: "limit_reached"; limit: number }
   | { status: "not_found" }
   | { status: "database_unavailable"; reason: string }
   | { status: "error" };
@@ -283,7 +292,10 @@ function createTrackedProductListItem(
 
 export async function getTrackingOverviewForUser(
   userId: string | null | undefined,
+  opts?: { isAdmin?: boolean },
 ): Promise<TrackingOverview> {
+  const admin = Boolean(opts?.isAdmin);
+  const limit = getTrackedProductLimit(admin);
   if (!userId) {
     return {
       status: "anonymous",
@@ -299,7 +311,8 @@ export async function getTrackingOverviewForUser(
   if (!prisma) {
     return {
       status: "unavailable",
-      limit: FREE_TRACKED_PRODUCT_LIMIT,
+      limit,
+      isAdmin: admin,
       trackedCount: 0,
       trackedSlugs: new Set<string>(),
       trackedOfferKeys: new Set<string>(),
@@ -330,7 +343,8 @@ export async function getTrackingOverviewForUser(
 
     return {
       status: "ready",
-      limit: FREE_TRACKED_PRODUCT_LIMIT,
+      limit,
+      isAdmin: admin,
       trackedCount: trackedProducts.filter(
         (trackedProduct) => trackedProduct.offerId !== null,
       ).length,
@@ -356,7 +370,8 @@ export async function getTrackingOverviewForUser(
     logger.error("Unable to load tracked product overview.", { error });
     return {
       status: "unavailable",
-      limit: FREE_TRACKED_PRODUCT_LIMIT,
+      limit,
+      isAdmin: admin,
       trackedCount: 0,
       trackedSlugs: new Set<string>(),
       trackedOfferKeys: new Set<string>(),
@@ -375,6 +390,7 @@ export async function followProduct(
   userId: string,
   slug: string,
   offerKey: string,
+  opts?: { isAdmin?: boolean },
 ): Promise<FollowProductResult> {
   const prisma = getPrismaClient();
 
@@ -433,10 +449,11 @@ export async function followProduct(
       },
     });
 
-    if (trackedOfferCount >= FREE_TRACKED_PRODUCT_LIMIT) {
+    const limit = getTrackedProductLimit(Boolean(opts?.isAdmin));
+    if (trackedOfferCount >= limit) {
       return {
         status: "limit_reached",
-        limit: FREE_TRACKED_PRODUCT_LIMIT,
+        limit,
       };
     }
 
