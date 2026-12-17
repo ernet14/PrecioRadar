@@ -301,6 +301,7 @@ export type AlertsTelemetry = {
   emailSkipped24h: number;
   pushSent24h: number;
   pushFailed24h: number;
+  pendingRetries: number;
   lastRunAt: Date | null;
   lastSummary: string | null;
 };
@@ -324,6 +325,7 @@ export type EngineTelemetry = {
     starved7d: number;
     watchedDue: number;
     totalDue: number;
+    estimatedCatchUpHours: number;
   };
   braveSearch: {
     configured: boolean;
@@ -543,6 +545,7 @@ export async function getEngineTelemetry(): Promise<EngineTelemetry | null> {
       lastDataRadar,
       pushSubsTotal,
       pushSubsLinked,
+      pendingRetries,
     ] = await Promise.all([
       prisma.product.count({ where: { deletedAt: null, isDemo: false } }),
       prisma.productOffer.count({ where: { isDemo: false, available: true } }),
@@ -655,7 +658,7 @@ export async function getEngineTelemetry(): Promise<EngineTelemetry | null> {
       getSearchLearningAnalytics(),
       getDiscoveryQueueStats(),
       prisma.alert.count().catch(() => 0),
-      prisma.alert.count({ where: { active: true, paused: false } }).catch(() => 0),
+      prisma.alert.count({ where: { active: true, paused: false, user: { deletedAt: null } } }).catch(() => 0),
       prisma.alert.count({ where: { paused: true } }).catch(() => 0),
       prisma.trackedProduct.count().catch(() => 0),
       prisma.notification.count({ where: { type: "PRICE_ALERT", createdAt: { gte: since24h } } }).catch(() => 0),
@@ -709,7 +712,8 @@ export async function getEngineTelemetry(): Promise<EngineTelemetry | null> {
         })
         .catch(() => null),
       prisma.pushSubscription.count().catch(() => 0),
-      prisma.pushSubscription.count({ where: { userId: { not: null } } }).catch(() => 0),
+      prisma.pushSubscription.count({ where: { userId: { not: null }, user: { deletedAt: null } } }).catch(() => 0),
+      prisma.alertDelivery.count({ where: { status: "failed", attempts: { lt: 3 } } }).catch(() => 0),
     ]);
 
     const buckets = new Map(distRows.map((r) => [r.bucket, Number(r.count)]));
@@ -771,6 +775,7 @@ export async function getEngineTelemetry(): Promise<EngineTelemetry | null> {
       emailSkipped24h,
       pushSent24h,
       pushFailed24h,
+      pendingRetries,
       lastRunAt: lastAlertEvalLog?.createdAt ?? null,
       lastSummary: lastAlertEvalLog?.summary ?? null,
     };
@@ -784,8 +789,8 @@ export async function getEngineTelemetry(): Promise<EngineTelemetry | null> {
       {
         id: "refresh-prices",
         label: "Actualizar precios",
-        scheduler: "GitHub Actions (+ Vercel 09Z)",
-        cadence: "Cada 1 h (:23 UTC)",
+        scheduler: "GH Actions + respaldo health-watch + Vercel",
+        cadence: "Cada 1 h (:23 UTC; resp. >90 m)",
         lastRunAt: lastRefresh?.finishedAt ?? lastRefresh?.startedAt ?? null,
         lastStatus: lastRefresh?.status ?? "sin datos",
         lastSummary: lastRefresh
@@ -942,6 +947,7 @@ export async function getEngineTelemetry(): Promise<EngineTelemetry | null> {
         starved7d,
         watchedDue,
         totalDue,
+        estimatedCatchUpHours: starved7d > 0 ? Math.ceil(starved7d / 120) : 0,
       },
       braveSearch: {
         configured: Boolean(process.env.BRAVE_SEARCH_API_KEY),

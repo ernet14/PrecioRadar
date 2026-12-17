@@ -9,9 +9,13 @@ export type BnaDollarSeriesResult = {
   carried: number;
   missing: string[];
   rates: BnaDollarRate[];
+  /** Fuente efectiva usada para la serie (informativo; `DataRadarSnapshot` conserva key `bna`). */
+  actualSource?: "bna" | "argentinadatos-oficial" | "none";
 };
 
 const BNA_HISTORICAL_URL = "https://www.bna.com.ar/Cotizador/HistoricoPrincipales";
+const ARGENTINADATOS_OFICIAL_URL = "https://api.argentinadatos.com/v1/cotizaciones/dolares/oficial";
+const DOLARAPI_OFICIAL_URL = "https://dolarapi.com/v1/dolares/oficial";
 
 function toBnaDate(date: string) {
   const [year, month, day] = date.split("-");
@@ -75,40 +79,172 @@ function withDate(rate: BnaDollarRate, date: string): BnaDollarRate {
 }
 
 export async function fetchBnaDollarRate(date: string): Promise<BnaDollarRate | null> {
-  const response = await fetch(buildBnaHistoricalUrl(date), {
-    headers: {
-      Accept: "text/html,application/xhtml+xml",
-      "User-Agent": "PrecioRadar/1.0 (+https://www.precio-radar.com)",
-    },
-  });
+  try {
+    const response = await fetch(buildBnaHistoricalUrl(date), {
+      headers: {
+        Accept: "text/html,application/xhtml+xml",
+        "User-Agent": "PrecioRadar/1.0 (+https://www.precio-radar.com)",
+      },
+      signal: AbortSignal.timeout(4_000),
+    });
 
-  if (!response.ok) return null;
-  return parseBnaDollarHistoricalHtml(await response.text(), date);
+    if (!response.ok) return null;
+    return parseBnaDollarHistoricalHtml(await response.text(), date);
+  } catch {
+    return null;
+  }
 }
 
-export async function fetchBnaDollarSeries(
-  from: string,
-  to: string,
-  opts?: { carryForward?: boolean },
-): Promise<BnaDollarSeriesResult> {
-  const carryForward = opts?.carryForward ?? true;
+function buildSeriesFromMap(
+  dates: string[],
+  byDate: Map<string, BnaDollarRate>,
+  seedRate: BnaDollarRate | null,
+  carryForward: boolean,
+  actualSource: "bna" | "argentinadatos-oficial" | "none",
+): BnaDollarSeriesResult {
   const rates: BnaDollarRate[] = [];
   const missing: string[] = [];
   let carried = 0;
-  let lastRate: BnaDollarRate | null = null;
+  let lastRate: BnaDollarRate | null = seedRate;
 
-  for (const date of eachIsoDate(from, to)) {
-    const rate = await fetchBnaDollarRate(date);
+  for (const date of dates) {
+    const rate = byDate.get(date);
     if (rate) {
       rates.push(rate);
       lastRate = rate;
     } else if (carryForward && lastRate) {
       rates.push(withDate(lastRate, date));
-      carried++;
+      carried += 1;
     } else {
       missing.push(date);
     }
   }
 
-  return { carried, missing, rates };
+  return { carried, missing, rates, actualSource };
+}
+
+async function fetchOfficialFallbackSeries(
+  dates: string[],
+  from: string,
+  to: string,
+  carryForward: boolean,
+): Promise<BnaDollarSeriesResult> {
+  const byDate = new Map<string, BnaDollarRate>();
+  let seedRate: BnaDollarRate | null = null;
+  let seedDate = "";
+
+  try {
+    const res = await fetch(ARGENTINADATOS_OFICIAL_URL, {
+      headers: { Accept: "application/json", "User-Agent": "PrecioRadar/1.0 (+https://www.precio-radar.com)" },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (res.ok) {
+      const payload: unknown = await res.json().catch(() => null);
+      if (Array.isArray(payload)) {
+        for (const item of payload) {
+          if (!item || typeof item !== "object") continue;
+          const row = item as { fecha?: unknown; compra?: unknown; venta?: unknown };
+          const date = typeof row.fecha === "string" ? row.fecha.slice(0, 10) : "";
+          const buy = Number(row.compra);
+          const sell = Number(row.venta);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !(buy > 0) || !(sell > 0)) continue;
+          if (date < from) {
+            if (date > seedDate) {
+              seedDate = date;
+              seedRate = { buy, date, sell, source: "bna" };
+            }
+          } else if (date <= to) {
+            byDate.set(date, { buy, date, sell, source: "bna" });
+          }
+        }
+      }
+    }
+  } catch {
+    // Seguir a dolarapi si argentinadatos no respondió.
+  }
+
+  if (!byDate.has(to)) {
+    try {
+      const res = await fetch(DOLARAPI_OFICIAL_URL, {
+        headers: { Accept: "application/json", "User-Agent": "PrecioRadar/1.0 (+https://www.precio-radar.com)" },
+        signal: AbortSignal.timeout(3_000),
+      });
+      if (res.ok) {
+        const row = (await res.json().catch(() => null)) as
+          | { compra?: unknown; venta?: unknown; fechaActualizacion?: unknown }
+          | null;
+        const buy = Number(row?.compra);
+        const sell = Number(row?.venta);
+        const updatedDate =
+          typeof row?.fechaActualizacion === "string" ? row.fechaActualizacion.slice(0, 10) : "";
+        if (buy > 0 && sell > 0 && updatedDate === to) {
+          byDate.set(to, { buy, date: to, sell, source: "bna" });
+        }
+      }
+    } catch {
+      // Ignorar fallo del spot del día.
+    }
+  }
+
+  const hasData = byDate.size > 0 || seedRate !== null;
+  return buildSeriesFromMap(
+    dates,
+    byDate,
+    seedRate,
+    carryForward,
+    hasData ? "argentinadatos-oficial" : "none",
+  );
+}
+
+export async function fetchBnaDollarSeries(
+  from: string,
+  to: string,
+  opts?: { carryForward?: boolean; enableFallback?: boolean },
+): Promise<BnaDollarSeriesResult> {
+  const carryForward = opts?.carryForward ?? true;
+  const enableFallback = opts?.enableFallback ?? true;
+  const dates = eachIsoDate(from, to);
+  if (dates.length === 0) {
+    return { carried: 0, missing: [], rates: [], actualSource: "none" };
+  }
+
+  // Sondear hasta 3 días hábiles recientes en BNA antes de disparar cientos de requests.
+  // Si BNA devuelve el formulario vacío o bloquea IPs externas, cortar rápido y usar respaldo.
+  const weekdays = dates.filter((d) => {
+    const dow = new Date(`${d}T12:00:00Z`).getUTCDay();
+    return dow >= 1 && dow <= 5;
+  });
+  const probeSource = weekdays.length > 0 ? weekdays : dates;
+  const probeDates = probeSource.slice(-Math.min(3, probeSource.length)).reverse();
+  const byDate = new Map<string, BnaDollarRate>();
+  const probed = new Set<string>();
+
+  for (const date of probeDates) {
+    probed.add(date);
+    const rate = await fetchBnaDollarRate(date);
+    if (rate) byDate.set(date, rate);
+  }
+
+  if (byDate.size === 0 && enableFallback) {
+    return fetchOfficialFallbackSeries(dates, from, to, carryForward);
+  }
+
+  const remaining = dates.filter((d) => !probed.has(d));
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < remaining.length) {
+      const date = remaining[cursor++];
+      const rate = await fetchBnaDollarRate(date);
+      if (rate) byDate.set(date, rate);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, remaining.length) }, () => worker()));
+
+  return buildSeriesFromMap(
+    dates,
+    byDate,
+    null,
+    carryForward,
+    byDate.size > 0 ? "bna" : "none",
+  );
 }

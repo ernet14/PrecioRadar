@@ -655,13 +655,13 @@ function AutomationsOverviewSection({ telemetry }: { telemetry: EngineTelemetry 
         <StatTile
           label="Ofertas pendientes / atrasadas"
           value={dueByTier.totalDue.toLocaleString("es-AR")}
-          hint={`+7d: ${dueByTier.starved7d.toLocaleString("es-AR")} · 72h: ${dueByTier.longtail.toLocaleString("es-AR")} · rec: ${dueByTier.recovery} · seg: ${dueByTier.watchedDue}`}
+          hint={`+7d: ${dueByTier.starved7d.toLocaleString("es-AR")} (~${dueByTier.estimatedCatchUpHours} h est.) · 72h: ${dueByTier.longtail.toLocaleString("es-AR")} · seg: ${dueByTier.watchedDue}`}
           tone={dueByTier.starved7d >= 100 ? "warn" : "good"}
         />
         <StatTile
           label="Alertas (24h)"
           value={`${alertsTelemetry.evaluated24h} / ${alertsTelemetry.triggered24h} / ${alertsTelemetry.notifications24h}`}
-          hint={`eval / disp / internas · ${alertsTelemetry.active} act, ${alertsTelemetry.paused} paus, ${alertsTelemetry.trackedTotal} seg.`}
+          hint={`eval / disp / internas · ${alertsTelemetry.active} act, ${alertsTelemetry.paused} paus, ${alertsTelemetry.pendingRetries} reint.`}
           tone={alertsTelemetry.triggered24h > 0 ? "good" : "neutral"}
         />
         <StatTile
@@ -673,7 +673,7 @@ function AutomationsOverviewSection({ telemetry }: { telemetry: EngineTelemetry 
         <StatTile
           label="Notificaciones Push"
           value={pushTelemetry.configured ? `${pushTelemetry.subscriptionsLinked} activas` : "Sin VAPID"}
-          hint={`24h: ${alertsTelemetry.pushSent24h} ok · ${alertsTelemetry.pushFailed24h} err · total ${pushTelemetry.subscriptionsTotal}`}
+          hint={`24h: ${alertsTelemetry.pushSent24h} ok · ${alertsTelemetry.pushFailed24h} err · usuarios activos (${pushTelemetry.subscriptionsTotal} total)`}
           tone={!pushTelemetry.configured || alertsTelemetry.pushFailed24h > 0 ? "warn" : "good"}
         />
         <StatTile

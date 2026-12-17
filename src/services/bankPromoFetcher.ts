@@ -126,7 +126,7 @@ export async function fetchBankPromoText(url: string): Promise<BankPromoFetchRes
     if (!response.ok) return { status: "error", reason: `HTTP ${response.status}` };
 
     const contentType = response.headers.get("content-type") ?? "";
-    if (!/text\/html|text\/plain|xml/i.test(contentType)) {
+    if (!/text\/html|text\/plain|text\/markdown|xml/i.test(contentType)) {
       return { status: "error", reason: "Contenido no es HTML/texto." };
     }
 
