@@ -30,12 +30,18 @@ async function handleRefreshPrices(request: Request) {
   const tier = parseTier(url.searchParams.get("tier"));
   const rawLimit = Number(url.searchParams.get("limit") ?? "");
   const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(500, Math.floor(rawLimit)) : undefined;
+  const rawMaxMs = Number(url.searchParams.get("maxMs") ?? "");
+  const maxDurationMs =
+    Number.isFinite(rawMaxMs) && rawMaxMs > 0
+      ? Math.min(55_000, Math.max(5_000, Math.floor(rawMaxMs)))
+      : undefined;
+  const skipCompaction = url.searchParams.get("skipCompaction") === "1";
 
-  const result = await snapshotCurrentPrices({ tier, limit });
+  const result = await snapshotCurrentPrices({ tier, limit, maxDurationMs });
   const compaction =
-    result.status === "completed"
+    !skipCompaction && result.status === "completed"
       ? await compactPriceHistory()
-      : { status: "skipped" as const, reason: `refresh_${result.status}` };
+      : { status: "skipped" as const, reason: skipCompaction ? "requested" : `refresh_${result.status}` };
 
   const body = { ...result, compaction };
 

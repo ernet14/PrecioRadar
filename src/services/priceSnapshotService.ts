@@ -1,5 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { getPrismaClient } from "@/lib/prisma";
+import { acquireCronRunGuard } from "@/lib/cronRunGuard";
 import { logger } from "@/lib/logger";
 import { MerchantCooldown, webProviders } from "@/providers/stores/webProviders";
 import { providerByStoreSlug } from "@/providers/stores";
@@ -15,17 +16,21 @@ import {
 import { normalizeCategorySlug, isFoodProduct } from "@/data/categories";
 
 export type RefreshTier = "all" | "hot" | "comparable" | "longtail" | "recovery";
+export type ConcreteRefreshTier = Exclude<RefreshTier, "all">;
 
 export type SnapshotOptions = {
   limit?: number;
   tier?: RefreshTier;
   concurrency?: number;
   maxDurationMs?: number;
+  bypassLock?: boolean;
 };
 
 export type SnapshotResult = {
-  status: "completed" | "database_unavailable" | "error" | "no_offers";
+  status: "completed" | "database_unavailable" | "error" | "no_offers" | "skipped";
+  reason?: string;
   tier?: RefreshTier;
+  byTier?: Record<ConcreteRefreshTier, number>;
   processed: number;
   updated: number;
   errors: number;
@@ -652,12 +657,39 @@ export async function persistSearchResults(offers: ProviderProduct[]): Promise<v
   }
 }
 
-const TIER_STALE_HOURS: Record<Exclude<RefreshTier, "all">, number> = {
+const TIER_STALE_HOURS: Record<ConcreteRefreshTier, number> = {
   hot: 6,
   comparable: 24,
   longtail: 72,
   recovery: 168,
 };
+
+const TIER_ORDER: ConcreteRefreshTier[] = ["hot", "comparable", "longtail", "recovery"];
+const DEFAULT_REFRESH_MAX_RUNS_PER_DAY = 96;
+const STALE_REFRESH_LOCK_MS = 15 * 60_000;
+
+/**
+ * Reserva cuotas mínimas por nivel para `tier="all"` (45% hot, 30% comparable,
+ * 20% longtail, 5% recovery) evitando que los productos menos populares queden
+ * permanentemente relegados cuando `hot` o `comparable` están cargados.
+ * Los cupos no usados por un nivel se redistribuyen en una segunda pasada.
+ */
+export function allocateTierQuotas(limit: number): Record<ConcreteRefreshTier, number> {
+  const safe = Math.max(1, Math.floor(limit));
+  if (safe < 4) {
+    return {
+      hot: 1,
+      comparable: safe >= 2 ? 1 : 0,
+      longtail: safe >= 3 ? 1 : 0,
+      recovery: 0,
+    };
+  }
+  const recovery = Math.max(1, Math.round(safe * 0.05));
+  const longtail = Math.max(1, Math.round(safe * 0.2));
+  const comparable = Math.max(1, Math.round(safe * 0.3));
+  const hot = Math.max(1, safe - comparable - longtail - recovery);
+  return { hot, comparable, longtail, recovery };
+}
 
 function interleaveByStore<T extends { storeId: string }>(items: T[]): T[] {
   const buckets = new Map<string, T[]>();
@@ -682,100 +714,143 @@ function interleaveByStore<T extends { storeId: string }>(items: T[]): T[] {
   return result;
 }
 
+async function queryTierDueIds(
+  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  storeIds: string[],
+  currentTier: ConcreteRefreshTier,
+  take: number,
+  excludeIds: string[],
+  nowMs: number,
+): Promise<string[]> {
+  if (take <= 0) return [];
+  const cutoff = new Date(nowMs - TIER_STALE_HOURS[currentTier] * 3_600_000);
+  const starvationCutoff = new Date(nowMs - 7 * 24 * 3_600_000);
+  const hasExcludes = excludeIds.length > 0;
+  const fetchLimit = hasExcludes ? take + Math.min(excludeIds.length, 200) : take;
+  let rows: Array<{ id: string }> = [];
+
+  if (currentTier === "hot") {
+    rows = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT o.id
+      FROM "ProductOffer" o
+      JOIN "Product" p ON p.id = o."productId"
+      WHERE o."storeId" = ANY(${storeIds}::uuid[])
+        AND o."isDemo" = false AND o.available = true AND o."externalId" IS NOT NULL
+        AND p."deletedAt" IS NULL AND p."isDemo" = false
+        AND (o."lastCheckedAt" IS NULL OR o."lastCheckedAt" < ${cutoff})
+        AND (
+          p."searchHits" > 0
+          OR EXISTS (SELECT 1 FROM "TrackedProduct" tp WHERE tp."productId" = p.id)
+          OR EXISTS (SELECT 1 FROM "Alert" a WHERE a."productId" = p.id AND a.active = true)
+        )
+      ORDER BY o."lastCheckedAt" ASC NULLS FIRST, p."searchHits" DESC
+      LIMIT ${fetchLimit}
+    `;
+  } else if (currentTier === "comparable") {
+    rows = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT o.id
+      FROM "ProductOffer" o
+      JOIN "Product" p ON p.id = o."productId"
+      WHERE o."storeId" = ANY(${storeIds}::uuid[])
+        AND o."isDemo" = false AND o.available = true AND o."externalId" IS NOT NULL
+        AND p."deletedAt" IS NULL AND p."isDemo" = false
+        AND (o."lastCheckedAt" IS NULL OR o."lastCheckedAt" < ${cutoff})
+        AND (
+          SELECT COUNT(DISTINCT o2."storeId")
+          FROM "ProductOffer" o2
+          WHERE o2."productId" = o."productId" AND o2."isDemo" = false AND o2.available = true
+        ) >= 2
+      ORDER BY o."lastCheckedAt" ASC NULLS FIRST
+      LIMIT ${fetchLimit}
+    `;
+  } else if (currentTier === "longtail") {
+    // Prioriza primero cualquier oferta disponible con >=7 días sin revisar (anti-inanición).
+    rows = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT o.id
+      FROM "ProductOffer" o
+      JOIN "Product" p ON p.id = o."productId"
+      WHERE o."storeId" = ANY(${storeIds}::uuid[])
+        AND o."isDemo" = false AND o.available = true AND o."externalId" IS NOT NULL
+        AND p."deletedAt" IS NULL AND p."isDemo" = false
+        AND (o."lastCheckedAt" IS NULL OR o."lastCheckedAt" < ${cutoff})
+      ORDER BY
+        CASE WHEN o."lastCheckedAt" IS NULL OR o."lastCheckedAt" < ${starvationCutoff} THEN 0 ELSE 1 END,
+        o."lastCheckedAt" ASC NULLS FIRST,
+        o."createdAt" ASC
+      LIMIT ${fetchLimit}
+    `;
+  } else {
+    rows = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT o.id
+      FROM "ProductOffer" o
+      JOIN "Product" p ON p.id = o."productId"
+      WHERE o."storeId" = ANY(${storeIds}::uuid[])
+        AND o."isDemo" = false AND o.available = false AND o."externalId" IS NOT NULL
+        AND o."consecutiveFailures" < 5
+        AND p."deletedAt" IS NULL AND p."isDemo" = false
+        AND (o."lastCheckedAt" IS NULL OR o."lastCheckedAt" < ${cutoff})
+      ORDER BY o."lastCheckedAt" ASC NULLS FIRST
+      LIMIT ${fetchLimit}
+    `;
+  }
+
+  const excluded = new Set(excludeIds);
+  const out: string[] = [];
+  for (const row of rows) {
+    if (!excluded.has(row.id)) {
+      out.push(row.id);
+      if (out.length >= take) break;
+    }
+  }
+  return out;
+}
+
 async function selectDueOfferIds(
   prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
   storeIds: string[],
   tier: RefreshTier,
   limit: number,
   nowMs: number,
-): Promise<string[]> {
-  if (storeIds.length === 0 || limit <= 0) return [];
-  const tiers: Array<Exclude<RefreshTier, "all">> =
-    tier === "all" ? ["hot", "comparable", "longtail", "recovery"] : [tier];
-  const picked: string[] = [];
-  const seen = new Set<string>();
+): Promise<{ ids: string[]; byTier: Record<ConcreteRefreshTier, number> }> {
+  const byTier: Record<ConcreteRefreshTier, number> = { hot: 0, comparable: 0, longtail: 0, recovery: 0 };
+  if (storeIds.length === 0 || limit <= 0) return { ids: [], byTier };
 
-  for (const currentTier of tiers) {
-    const remaining = limit - picked.length;
-    if (remaining <= 0) break;
-    const cutoff = new Date(nowMs - TIER_STALE_HOURS[currentTier] * 3_600_000);
-    let rows: Array<{ id: string }> = [];
-
-    if (currentTier === "hot") {
-      rows = await prisma.$queryRaw<Array<{ id: string }>>`
-        SELECT o.id
-        FROM "ProductOffer" o
-        JOIN "Product" p ON p.id = o."productId"
-        WHERE o."storeId" = ANY(${storeIds}::uuid[])
-          AND o."isDemo" = false AND o.available = true AND o."externalId" IS NOT NULL
-          AND p."deletedAt" IS NULL AND p."isDemo" = false
-          AND (o."lastCheckedAt" IS NULL OR o."lastCheckedAt" < ${cutoff})
-          AND (
-            p."searchHits" > 0
-            OR EXISTS (SELECT 1 FROM "TrackedProduct" tp WHERE tp."productId" = p.id)
-            OR EXISTS (SELECT 1 FROM "Alert" a WHERE a."productId" = p.id AND a.active = true)
-          )
-        ORDER BY o."lastCheckedAt" ASC NULLS FIRST, p."searchHits" DESC
-        LIMIT ${remaining}
-      `;
-    } else if (currentTier === "comparable") {
-      rows = await prisma.$queryRaw<Array<{ id: string }>>`
-        SELECT o.id
-        FROM "ProductOffer" o
-        JOIN "Product" p ON p.id = o."productId"
-        WHERE o."storeId" = ANY(${storeIds}::uuid[])
-          AND o."isDemo" = false AND o.available = true AND o."externalId" IS NOT NULL
-          AND p."deletedAt" IS NULL AND p."isDemo" = false
-          AND (o."lastCheckedAt" IS NULL OR o."lastCheckedAt" < ${cutoff})
-          AND (
-            SELECT COUNT(DISTINCT o2."storeId")
-            FROM "ProductOffer" o2
-            WHERE o2."productId" = o."productId" AND o2."isDemo" = false AND o2.available = true
-          ) >= 2
-        ORDER BY o."lastCheckedAt" ASC NULLS FIRST
-        LIMIT ${remaining}
-      `;
-    } else if (currentTier === "longtail") {
-      rows = await prisma.$queryRaw<Array<{ id: string }>>`
-        SELECT o.id
-        FROM "ProductOffer" o
-        JOIN "Product" p ON p.id = o."productId"
-        WHERE o."storeId" = ANY(${storeIds}::uuid[])
-          AND o."isDemo" = false AND o.available = true AND o."externalId" IS NOT NULL
-          AND p."deletedAt" IS NULL AND p."isDemo" = false
-          AND (o."lastCheckedAt" IS NULL OR o."lastCheckedAt" < ${cutoff})
-        ORDER BY o."lastCheckedAt" ASC NULLS FIRST, o."createdAt" ASC
-        LIMIT ${remaining}
-      `;
-    } else {
-      rows = await prisma.$queryRaw<Array<{ id: string }>>`
-        SELECT o.id
-        FROM "ProductOffer" o
-        JOIN "Product" p ON p.id = o."productId"
-        WHERE o."storeId" = ANY(${storeIds}::uuid[])
-          AND o."isDemo" = false AND o.available = false AND o."externalId" IS NOT NULL
-          AND o."consecutiveFailures" < 5
-          AND p."deletedAt" IS NULL AND p."isDemo" = false
-          AND (o."lastCheckedAt" IS NULL OR o."lastCheckedAt" < ${cutoff})
-        ORDER BY o."lastCheckedAt" ASC NULLS FIRST
-        LIMIT ${remaining}
-      `;
-    }
-
-    for (const row of rows) {
-      if (!seen.has(row.id)) {
-        seen.add(row.id);
-        picked.push(row.id);
-      }
-    }
+  if (tier !== "all") {
+    const ids = await queryTierDueIds(prisma, storeIds, tier, limit, [], nowMs);
+    byTier[tier] = ids.length;
+    return { ids, byTier };
   }
 
-  return picked;
+  const picked: string[] = [];
+  const quotas = allocateTierQuotas(limit);
+  const exhausted = new Set<ConcreteRefreshTier>();
+
+  // Pasada 1: cuota reservada garantizada por tier (ningún tier queda relegado).
+  for (const currentTier of TIER_ORDER) {
+    const quota = quotas[currentTier];
+    if (quota <= 0) continue;
+    const ids = await queryTierDueIds(prisma, storeIds, currentTier, quota, picked, nowMs);
+    picked.push(...ids);
+    byTier[currentTier] += ids.length;
+    if (ids.length < quota) exhausted.add(currentTier);
+  }
+
+  // Pasada 2: spillover para aprovechar cupos libres sin desperdiciar el lote.
+  for (const currentTier of TIER_ORDER) {
+    const remaining = limit - picked.length;
+    if (remaining <= 0) break;
+    if (exhausted.has(currentTier)) continue;
+    const ids = await queryTierDueIds(prisma, storeIds, currentTier, remaining, picked, nowMs);
+    picked.push(...ids);
+    byTier[currentTier] += ids.length;
+  }
+
+  return { ids: picked, byTier };
 }
 
 // Llamado por el cron o worker dedicado. Refresca ofertas no-demo por prioridad
-// progresiva (hot → comparable → longtail → recovery), con intercalado por
-// tienda y tope de tiempo/concurrencia para no saturar Supabase ni Vercel.
+// progresiva con cuotas anti-inanición (hot → comparable → longtail → recovery),
+// lock anti-superposición, intercalado por tienda y tope de tiempo/concurrencia.
 export async function snapshotCurrentPrices(
   options: SnapshotOptions = {},
 ): Promise<SnapshotResult> {
@@ -794,6 +869,62 @@ export async function snapshotCurrentPrices(
 
   const jobStart = Date.now();
   const deadline = jobStart + maxDurationMs;
+
+  if (!options.bypassLock) {
+    const maxRunsPerDay = Math.min(
+      480,
+      Math.max(1, Number(process.env.REFRESH_MAX_RUNS_PER_DAY ?? DEFAULT_REFRESH_MAX_RUNS_PER_DAY) || DEFAULT_REFRESH_MAX_RUNS_PER_DAY),
+    );
+    const lockSeconds = Math.max(60, Math.ceil(maxDurationMs / 1000) + 15);
+    const permit = await acquireCronRunGuard({
+      enabled: true,
+      jobName: "refresh-prices-lock",
+      maxRunsPerDay,
+      minIntervalSeconds: lockSeconds,
+    });
+    if (!permit.allowed && permit.reason !== "guard_unavailable") {
+      return {
+        status: "skipped",
+        reason: permit.reason === "budget_exhausted" ? "daily_budget_exhausted" : "cooldown",
+        tier,
+        processed: 0,
+        updated: 0,
+        errors: 0,
+        outliers: 0,
+      };
+    }
+
+    // Respaldo de lock en PostgreSQL (evita solapamientos aun sin Upstash) y
+    // recuperación automática de corridas trabadas > 15 min.
+    try {
+      const staleBefore = new Date(jobStart - STALE_REFRESH_LOCK_MS);
+      await prisma.scrapeJob.updateMany({
+        where: { action: "refreshPrices", status: "running", startedAt: { lt: staleBefore } },
+        data: { status: "error", finishedAt: new Date(jobStart) },
+      });
+      const activeJob = await prisma.scrapeJob.findFirst({
+        where: { action: "refreshPrices", status: "running", startedAt: { gte: staleBefore } },
+        select: { id: true },
+      });
+      if (activeJob) {
+        return {
+          status: "skipped",
+          reason: "already_running",
+          tier,
+          processed: 0,
+          updated: 0,
+          errors: 0,
+          outliers: 0,
+        };
+      }
+    } catch (error) {
+      logger.warn("Unable to check refreshPrices DB lock.", {
+        error,
+        route: "priceSnapshotService.snapshotCurrentPrices",
+      });
+    }
+  }
+
   let job: { id: string } | null = null;
 
   try {
@@ -833,10 +964,10 @@ export async function snapshotCurrentPrices(
       return { status: "no_offers", tier, processed: 0, updated: 0, errors: 0, outliers: 0 };
     }
 
-    const dueIds = await selectDueOfferIds(prisma, eligibleStoreIds, tier, limit, now);
+    const { ids: dueIds, byTier } = await selectDueOfferIds(prisma, eligibleStoreIds, tier, limit, now);
     if (dueIds.length === 0) {
-      await finalizeJob(prisma, job, jobStart, "no_offers", 0, 0, 0, 0);
-      return { status: "no_offers", tier, processed: 0, updated: 0, errors: 0, outliers: 0 };
+      await finalizeJob(prisma, job, jobStart, "no_offers", 0, 0, 0, 0, { tier, byTier });
+      return { status: "no_offers", tier, byTier, processed: 0, updated: 0, errors: 0, outliers: 0 };
     }
 
     const rawOffers = await prisma.productOffer.findMany({
@@ -1001,9 +1132,15 @@ export async function snapshotCurrentPrices(
       });
     }
 
-    await finalizeJob(prisma, job, jobStart, "completed", processed, updated, errors, outliers);
+    await finalizeJob(prisma, job, jobStart, "completed", processed, updated, errors, outliers, {
+      tier,
+      byTier,
+      limit,
+      concurrency,
+      stoppedByBudget,
+    });
 
-    return { status: "completed", tier, processed, updated, errors, outliers, stoppedByBudget };
+    return { status: "completed", tier, byTier, processed, updated, errors, outliers, stoppedByBudget };
   } catch (error) {
     logger.error("Unable to snapshot current prices.", {
       error,
@@ -1023,6 +1160,7 @@ async function finalizeJob(
   updated: number,
   errors: number,
   outliers: number,
+  metadata?: Record<string, unknown>,
 ) {
   if (!job) return;
 
@@ -1037,6 +1175,7 @@ async function finalizeJob(
         outliers,
         finishedAt: new Date(),
         durationMs: Date.now() - jobStart,
+        ...(metadata ? { metadata: metadata as never } : {}),
       },
     });
   } catch (error) {

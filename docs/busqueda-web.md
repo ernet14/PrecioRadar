@@ -31,4 +31,29 @@ Una tienda nueva requiere verificar sus permisos, formato, dominios y condicione
 
 No hacen falta migraciones. El modo de consulta directa no requiere Brave. El proveedor externo opcional se activa sólo con BRAVE_SEARCH_API_KEY del lado del servidor y WEB_SEARCH_DAILY_LIMIT positivo. Se aplican un máximo de 200 consultas diarias y un intervalo global mínimo de un segundo. En producción se necesita la guarda compartida de Upstash. Si falla o falta configuración, se omite esa consulta. Revisar condiciones y costos del plan antes de activarla. Para desactivar los nuevos lectores y la búsqueda remota usar WEB_DISCOVERY_DISABLED=true. El catálogo previamente registrado sigue disponible.
 
-Antes de publicar, probar en una base vacía y aislada el primer clic, recarga, falta de stock, agrupación de variantes y consulta por enlace. Verificar acceso desde la región real del servidor, tiempos de respuesta, límites de los proveedores y redirecciones de salida. El ritmo de crecimiento dependerá también de la capacidad del cron, actualmente limitado a 500 ofertas por ejecución. No se modificaron los secretos ni se autorizaron costos.
+Antes de publicar, probar en una base vacía y aislada el primer clic, recarga, falta de stock, agrupación de variantes y consulta por enlace. Verificar acceso desde la región real del servidor, tiempos de respuesta, límites de los proveedores y redirecciones de salida. No se modificaron los secretos ni se autorizaron costos.
+
+## Cómo obtener y configurar Brave Search API (2026)
+
+La integración ya está terminada en `src/services/webDiscoveryService.ts` y desactivada por defecto. Los enlaces descubiertos de comercios no registrados alimentan automáticamente `DiscoveredMerchant` para identificar futuras tiendas a integrar.
+
+### Precios y límites vigentes (verificados diciembre 2026)
+- **Modelo:** crédito prepago sin suscripción fija.
+- **Crédito gratuito mensual:** **US\$5/mes** (se renueva al inicio de cada mes y **no** se acumula).
+- **Tarifa estándar (Search plan):** **US\$5 por cada 1.000 consultas** → el crédito gratuito cubre **1.000 consultas gratis por mes**.
+- **Excedente:** pay-as-you-go a US\$5 / 1.000 consultas si superás las 1.000/mes.
+- **Requisito importante:** Brave exige asociar una **tarjeta de crédito válida** para verificar y activar la cuenta (incluso para usar solo el crédito gratuito).
+- **Límite de velocidad (QPS):** hasta 50 req/s en Search plan (nuestro código aplica un límite conservador de **1 req/s** mediante Upstash Redis).
+
+### Paso a paso para obtener la clave
+1. Ingresá a https://brave.com/search/api/ y hacé clic en **Get Started** (o directo a https://api-dashboard.search.brave.com/).
+2. Creá/iniciá sesión en tu cuenta y suscribite al plan **Search** (con el crédito gratuito mensual de US\$5).
+3. En el panel de Brave → **API Keys** → **Add API Key**, generá una clave nueva y copiala (nunca la subas a git).
+4. *(Recomendado)* En el panel de facturación de Brave, verificá límites de gasto/alertas de uso para evitar excedentes accidentales.
+5. Cargá estas variables en **Vercel → Project → Settings → Environment Variables (Production)**:
+   - `BRAVE_SEARCH_API_KEY` = la clave copiada.
+   - `WEB_SEARCH_DAILY_LIMIT` = **`30`** (30 × 31 = **930 consultas/mes ≤ 1.000 gratis → US\$0/mes**).
+   - `WEB_DISCOVERY_DISABLED` = **`false`**.
+   - *(Ya configuradas en tu Vercel)* `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN` (obligatorias en producción para el contador diario).
+6. Redesplegá Production y confirmá en `/admin/monitor` que la tarjeta **Brave Search API** muestre **`activo (30/día)`**.
+7. Para desactivar de emergencia: poner `WEB_SEARCH_DAILY_LIMIT="0"` (o `WEB_DISCOVERY_DISABLED="true"`).

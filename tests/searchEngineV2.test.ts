@@ -14,6 +14,7 @@ import {
 } from "../src/lib/utils/text";
 import { createVtexProvider } from "../src/providers/stores/vtexProvider";
 import { getDiscoveryDailyBudget } from "../src/services/discoveryQueueService";
+import { allocateTierQuotas } from "../src/services/priceSnapshotService";
 import {
   getStoreRegistrySummary,
   selectActiveStoreSlugs,
@@ -679,5 +680,79 @@ test("DISCOVERY_DAILY_BUDGET usa default conservador de 20 tareas/día", () => {
     assert.equal(getDiscoveryDailyBudget(), 20);
   } finally {
     if (prev !== undefined) process.env.DISCOVERY_DAILY_BUDGET = prev;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 9. Cuotas anti-inanición y alertas de historial / crecimiento estancado
+// ---------------------------------------------------------------------------
+
+test("allocateTierQuotas reserva cupos mínimos para longtail y recovery y suma exacto", () => {
+  const q120 = allocateTierQuotas(120);
+  assert.equal(q120.hot + q120.comparable + q120.longtail + q120.recovery, 120);
+  assert.equal(q120.hot, 54);
+  assert.equal(q120.comparable, 36);
+  assert.equal(q120.longtail, 24);
+  assert.equal(q120.recovery, 6);
+
+  const qSmall = allocateTierQuotas(3);
+  assert.equal(qSmall.hot + qSmall.comparable + qSmall.longtail + qSmall.recovery, 3);
+  assert.ok(qSmall.longtail >= 1);
+});
+
+test("runHealthWatch emite alertas cuando el historial o el crecimiento del catálogo se estancan", async () => {
+  const prevDiscovery = process.env.DISCOVERY_QUEUE_ENABLED;
+  process.env.DISCOVERY_QUEUE_ENABLED = "true";
+  const sent: Array<{ subject: string; text: string }> = [];
+  const fiveDaysAgo = new Date(Date.now() - 5 * 24 * 3_600_000);
+  const oneHourAgo = new Date(Date.now() - 3_600_000);
+
+  const fakePrisma = {
+    $queryRaw: async () => [{ "?column?": 1 }],
+    providerLog: { findMany: async () => [] },
+    scrapeJob: {
+      findMany: async () => [{ status: "completed", startedAt: oneHourAgo }],
+      findFirst: async (args: { where?: { status?: unknown } }) =>
+        args?.where?.status === "completed" ? { finishedAt: oneHourAgo } : null,
+    },
+    productOffer: {
+      count: async (args: { where?: { OR?: unknown } }) => (args?.where?.OR ? 120 : 500),
+    },
+    priceHistory: {
+      findFirst: async () => ({ recordedAt: fiveDaysAgo }),
+    },
+    product: {
+      count: async (args: { where?: { createdAt?: unknown } }) => (args?.where?.createdAt ? 0 : 1000),
+    },
+    discoveryJob: {
+      count: async (args: { where?: { status?: unknown } }) => (args?.where?.status === "pending" ? 8 : 0),
+    },
+    systemHealthLog: {
+      findFirst: async () => null,
+      create: async () => ({ id: "log-1" }),
+    },
+  } as unknown as MonitoringDependencies["prisma"];
+
+  try {
+    const res = await runHealthWatch({
+      prisma: fakePrisma,
+      sendEmail: async (payload) => {
+        sent.push({ subject: payload.subject, text: payload.text });
+        return { status: "sent" as const, id: "id-1" };
+      },
+      checkWebFn: async () => ({ issue: null, snapshot: { ok: true, httpStatus: 200 } }),
+      checkSitemapFn: async () => ({ issue: null, snapshot: { ok: true, httpStatus: 200, urlCount: 100 } }),
+      skipFallbackDedupe: true,
+    });
+
+    assert.equal(res.status, "fail");
+    assert.equal(res.emailStatus, "sent");
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].text, /historial de precios dejó de actualizarse/i);
+    assert.match(sent[0].text, /catálogo dejó de incorporar productos nuevos/i);
+    assert.match(sent[0].text, /cola de descubrimiento no está procesando/i);
+  } finally {
+    if (prevDiscovery === undefined) delete process.env.DISCOVERY_QUEUE_ENABLED;
+    else process.env.DISCOVERY_QUEUE_ENABLED = prevDiscovery;
   }
 });

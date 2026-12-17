@@ -56,16 +56,21 @@ Mantener todos los switches costosos **apagados** en el primer deploy (agregar s
 - `REFRESH_BATCH_LIMIT="120"`
 - `REFRESH_CONCURRENCY="4"`
 - `REFRESH_MAX_DURATION_MS="45000"`
+- `REFRESH_MAX_RUNS_PER_DAY="96"`
 - `FRAVEGA_ENABLED="false"`
-- `WEB_SEARCH_DAILY_LIMIT="0"`
+- `WEB_SEARCH_DAILY_LIMIT="0"` (subir a `"30"` solo cuando cargues `BRAVE_SEARCH_API_KEY`; ver `docs/busqueda-web.md`)
 
-## 4. Merge, push y deploy
+## 4. Merge, push, GitHub Actions y deploy
+> Si `git push` rechaza `.github/workflows/scheduled-automation.yml` por falta de scope `workflow`, ejecutá primero `gh auth refresh -s workflow`.
+
 ```powershell
 git checkout master
 git merge --no-ff feat/search-engine-v2 -m "merge: Search Engine v2 (71 tiendas activas verificadas, búsqueda progresiva, alertas DB-down)"
 git push origin master
 ```
-Esperar que el deploy de Vercel Production quede en estado `Ready`.
+Esperar que el deploy de Vercel Production quede en estado `Ready`. Luego:
+- En **GitHub → Settings → Secrets and variables → Actions**, cargar `CRON_SECRET` (el mismo de Vercel) para habilitar `.github/workflows/scheduled-automation.yml`.
+- En **`cron-job.org`**, pausar/eliminar `refresh-prices` y `daily-report` (evita duplicados) y mantener `health-watch` (ver `docs/automatizacion-y-crons.md`).
 
 ## 5. Validación posterior al deploy
 Ejecutar en orden (desde navegador/celular y PowerShell):

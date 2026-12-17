@@ -2,6 +2,9 @@
 
 > Cosas no obvias aprendidas trabajando en el proyecto, para no re-descubrirlas.
 
+- En `cron-job.org` free, el timeout es de 30 s y auto-desactiva jobs tras 25 fallos consecutivos: por eso `refresh-prices` (cada 4 h) y `daily-report` (06:00 UTC) dejaron de ejecutarse tras la caída del 7/9, mientras `health-watch` (cada 30 min, que devolvía `200`) siguió activo y retomó automáticamente al recuperar la DB.
+- El token `gh` local solo tiene scopes `gist, read:org, repo` (falta `workflow`): antes de pushear `.github/workflows/scheduled-automation.yml` hay que correr `gh auth refresh -s workflow`.
+
 - Los precios «fantasma» (\$1.199 heladera Whirlpool, \$1.679 Lenovo G450) en Jumbo/Vea/Coppel venían de que `vtexProvider.getBestOfferFromItem` devolvía `available: true` fijo sin leer `IsAvailable: false` / `AvailableQuantity: 0`; y `REACONDICIONADO Freidora de aire` matcheaba `aire acondicionado` porque `includes("acondicionado")` coincidía dentro de `reacondicionado`.
 - En producción (`2026-12-17`), `ProviderLog` acumuló 65.286 filas desde mayo por registrar cada búsqueda VTEX exitosa; filtrar ese log a fallos/lentitud ≥ 3 s y podar > 30 d evita desperdiciar disco en Supabase Free.
 

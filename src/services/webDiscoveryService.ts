@@ -38,6 +38,13 @@ async function webLinks(terms: string) {
     headers: { Accept: "application/json", "X-Subscription-Token": key },
     cache: "no-store", redirect: "error", signal: AbortSignal.timeout(2500),
   });
+  if (!response.ok) {
+    logger.warn("Brave Search API returned non-OK status.", {
+      route: "webDiscoveryService.webLinks",
+      metadata: { status: response.status },
+    });
+    return [];
+  }
   const data = await limitedText(response, 256_000);
   if (!data) return [];
   const results = JSON.parse(data)?.web?.results;

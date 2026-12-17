@@ -21,6 +21,11 @@ async function handle(request: Request) {
   const url = new URL(request.url);
   const action = url.searchParams.get("action") ?? "both";
   const maxJobs = Math.min(20, Math.max(1, Number(url.searchParams.get("limit") ?? 10) || 10));
+  const rawMaxMs = Number(url.searchParams.get("maxMs") ?? "");
+  const maxDurationMs =
+    Number.isFinite(rawMaxMs) && rawMaxMs > 0
+      ? Math.min(55_000, Math.max(5_000, Math.floor(rawMaxMs)))
+      : 45_000;
 
   if (action === "stats") {
     const stats = await getDiscoveryQueueStats();
@@ -33,7 +38,7 @@ async function handle(request: Request) {
   const seed = action === "seed" || action === "both" ? await seedDiscoveryJobs() : null;
   const run =
     action === "run" || action === "both"
-      ? await processDiscoveryQueue({ maxJobs, maxDurationMs: 45_000 })
+      ? await processDiscoveryQueue({ maxJobs, maxDurationMs })
       : null;
 
   const dbDown = seed?.status === "database_unavailable" || run?.status === "database_unavailable";

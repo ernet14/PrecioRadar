@@ -48,6 +48,9 @@ const PROVIDER_ERROR_WARN = getNum("MONITOR_PROVIDER_WARN", 10);
 const PROVIDER_ERROR_FAIL = getNum("MONITOR_PROVIDER_FAIL", 25);
 const PROVIDER_403_THRESHOLD = getNum("MONITOR_PROVIDER_403", 5);
 const PRICES_STALE_HOURS = getNum("MONITOR_PRICES_STALE_HOURS", 36);
+const HISTORY_STALE_HOURS = getNum("MONITOR_HISTORY_STALE_HOURS", 36);
+const CATALOG_STALL_DAYS = getNum("MONITOR_CATALOG_STALL_DAYS", 3);
+const STARVED_OFFERS_WARN = getNum("MONITOR_STARVED_OFFERS_WARN", 100);
 const OFFER_STALE_HOURS = getNum("MONITOR_OFFER_STALE_HOURS", 48);
 const SCRAPEJOB_STUCK_MIN = getNum("MONITOR_SCRAPEJOB_STUCK_MIN", 45);
 const DEDUP_WINDOW_MIN = getNum("ALERT_DEDUP_WINDOW_MINUTES", 180);
@@ -253,6 +256,106 @@ async function checkCronAndJobs(prisma: Prisma): Promise<Issue[]> {
         severity: "fail",
         title: "Precios desactualizados",
         detail: `Última actualización exitosa hace ${Math.round(ageHours)} h (umbral ${PRICES_STALE_HOURS} h).`,
+      });
+    }
+  }
+
+  // Capturas reales en PriceHistory (detecta fallos silenciosos aunque refreshPrices devuelva completed).
+  const totalOffers = await prisma.productOffer.count({
+    where: { isDemo: false, available: true },
+  });
+  if (totalOffers > 0) {
+    const lastHistory = await prisma.priceHistory.findFirst({
+      where: { isDemo: false },
+      orderBy: { recordedAt: "desc" },
+      select: { recordedAt: true },
+    });
+    if (!lastHistory) {
+      issues.push({
+        key: "history_stale",
+        area: "history",
+        severity: "fail",
+        title: "El historial de precios no tiene capturas reales",
+        detail: `Existen ${totalOffers} ofertas activas pero 0 registros en PriceHistory.`,
+      });
+    } else {
+      const historyAgeHours = (Date.now() - lastHistory.recordedAt.getTime()) / 3_600_000;
+      if (historyAgeHours > HISTORY_STALE_HOURS) {
+        issues.push({
+          key: "history_stale",
+          area: "history",
+          severity: "fail",
+          title: "El historial de precios dejó de actualizarse",
+          detail: `Última captura real hace ${Math.round(historyAgeHours)} h (umbral ${HISTORY_STALE_HOURS} h).`,
+        });
+      }
+    }
+
+    // Ofertas disponibles relegadas más de 7 días.
+    const starvedBefore = new Date(Date.now() - 7 * 24 * 3_600_000);
+    const starvedCount = await prisma.productOffer.count({
+      where: {
+        isDemo: false,
+        available: true,
+        OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lt: starvedBefore } }],
+      },
+    });
+    if (starvedCount >= STARVED_OFFERS_WARN) {
+      issues.push({
+        key: "offers_starved",
+        area: "cron",
+        severity: "warn",
+        title: "Ofertas activas sin revisar hace más de 7 días",
+        detail: `${starvedCount} de ${totalOffers} ofertas activas llevan 7+ días sin actualizarse.`,
+      });
+    }
+  }
+
+  // Crecimiento del catálogo y salud de la cola de descubrimiento.
+  const discoveryEnabled = process.env.DISCOVERY_QUEUE_ENABLED === "true";
+  const stallDays = discoveryEnabled ? CATALOG_STALL_DAYS : 7;
+  const totalProducts = await prisma.product.count({
+    where: { isDemo: false, deletedAt: null },
+  });
+  if (totalProducts > 0) {
+    const recentNewProducts = await prisma.product.count({
+      where: {
+        isDemo: false,
+        deletedAt: null,
+        createdAt: { gte: new Date(Date.now() - stallDays * 24 * 3_600_000) },
+      },
+    });
+    if (recentNewProducts === 0) {
+      issues.push({
+        key: "catalog_growth_stalled",
+        area: "catalog",
+        severity: discoveryEnabled ? "fail" : "warn",
+        title: "El catálogo dejó de incorporar productos nuevos",
+        detail: `0 productos reales agregados en los últimos ${stallDays} días (discovery ${discoveryEnabled ? "activo" : "desactivado"}).`,
+      });
+    }
+  }
+
+  if (discoveryEnabled && prisma.discoveryJob) {
+    const overduePending = await prisma.discoveryJob.count({
+      where: {
+        status: "pending",
+        runAfter: { lt: new Date(Date.now() - 24 * 3_600_000) },
+      },
+    });
+    const recentDone = await prisma.discoveryJob.count({
+      where: {
+        status: { in: ["done", "completed"] },
+        updatedAt: { gte: new Date(Date.now() - 36 * 3_600_000) },
+      },
+    });
+    if (overduePending > 0 && recentDone === 0) {
+      issues.push({
+        key: "discovery_queue_stalled",
+        area: "catalog",
+        severity: "fail",
+        title: "La cola de descubrimiento no está procesando tareas",
+        detail: `${overduePending} tareas pendientes vencidas hace >24 h y 0 completadas en 36 h.`,
       });
     }
   }
@@ -787,6 +890,18 @@ function buildRecommendations(issues: Issue[]): string[] {
         break;
       case "no_bank_promos":
         recs.add("Cargá o activá promos bancarias en /admin/promos para que /promos-hoy no quede vacía.");
+        break;
+      case "history_stale":
+        recs.add("Revisar GitHub Actions / cron-job.org para /api/internal/refresh-prices y los errores de proveedores.");
+        break;
+      case "catalog_growth_stalled":
+        recs.add("Revisar /api/internal/discovery?action=stats, las búsquedas recientes y que DISCOVERY_QUEUE_ENABLED esté activo si corresponde.");
+        break;
+      case "discovery_queue_stalled":
+        recs.add("Verificar que el scheduler (GitHub Actions / cron-job.org) esté llamando a /api/internal/discovery?action=both con CRON_SECRET.");
+        break;
+      case "offers_starved":
+        recs.add("Aumentar la frecuencia de refresh-prices o REFRESH_BATCH_LIMIT (ver docs/automatizacion-y-crons.md).");
         break;
       default:
         if (issue.key.startsWith("provider_403:")) {

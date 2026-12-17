@@ -4,6 +4,11 @@
 > proyecto versionado en el repo (distinto de la memoria cross-sesión del agente, que vive
 > fuera del repo).
 
+## 2026-12-17 — Scheduler en GitHub Actions, cuotas anti-inanición y alertas de estancamiento
+- Se eligió `.github/workflows/scheduled-automation.yml` como scheduler principal (repo público = `ubuntu-latest` ilimitado y sin timeout de 30 s ni auto-desactivación a los 25 fallos de `cron-job.org`): `refresh-prices` c/1 h (`15 * * * *`), `discovery` c/6 h (`40 */6 * * *`, 20 tareas/día), `daily-report` `06:05 UTC`. En `cron-job.org` queda solo `health-watch`.
+- `snapshotCurrentPrices` reserva cuotas por tier (`45% hot / 30% comparable / 20% longtail / 5% recovery`) + spillover para evitar inanición, prioriza `+7d` y aplica doble lock anti-solapamiento (Upstash + `ScrapeJob` en PG, `REFRESH_MAX_RUNS_PER_DAY=96`, respuesta `HTTP 200 skipped`).
+- `monitoringService` suma alertas `history_stale`, `catalog_growth_stalled`, `discovery_queue_stalled` y `offers_starved`. Detalle en `docs/automatizacion-y-crons.md` y guía Brave en `docs/busqueda-web.md`.
+
 ## 2026-12-17 — Ajustes pre-publicación v2 (stock VTEX, relevancia, refresh progresivo, 20/día)
 - `vtexProvider` dejó de asumir `available: true`: ahora lee `IsAvailable`/`AvailableQuantity` entre todos los sellers/items, infiere `condition` (`inferProductCondition`) y solo escribe `ProviderLog` en fallos, parciales o latencia ≥ 3 s (evitando la acumulación medida de 65.286 filas).
 - `snapshotCurrentPrices` pasó de 500 ofertas secuenciales a selección por tiers (`hot` 6 h → `comparable` 24 h → `longtail` 72 h → `recovery` 7 d), round-robin por tienda, concurrencia configurable y corte por tiempo (`REFRESH_BATCH_LIMIT=120`, `REFRESH_CONCURRENCY=4`, `45s`). `compactPriceHistory` ahora poda `ProviderLog` > 30 d, `SystemHealthLog` > 90 d y `DiscoveryJob` > 14 d (máx. 5.000/tabla/corrida).

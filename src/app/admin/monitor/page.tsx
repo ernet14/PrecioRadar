@@ -631,6 +631,33 @@ function EngineTelemetrySection({ telemetry }: { telemetry: EngineTelemetry }) {
             value={`${telemetry.storesWithErrors24h.length} / ${telemetry.blockedStoresCount}`}
             tone={telemetry.blockedStoresCount > 0 || telemetry.storesWithErrors24h.length > 0 ? "warn" : "good"}
           />
+          <StatTile
+            label="Ofertas refrescadas (24h)"
+            value={`${telemetry.offersUpdated24h.toLocaleString("es-AR")} (${telemetry.refreshRuns24h} corr.)`}
+            tone={telemetry.offersUpdated24h > 0 ? "good" : "warn"}
+          />
+          <StatTile
+            label="Vencidas (hot/comp/+7d)"
+            value={`${telemetry.dueByTier.hot} / ${telemetry.dueByTier.comparable} / ${telemetry.dueByTier.starved7d}`}
+            tone={telemetry.dueByTier.starved7d >= 100 ? "warn" : "neutral"}
+          />
+          <StatTile
+            label="Brave Search API"
+            value={
+              telemetry.braveSearch.disabled
+                ? "desactivado"
+                : telemetry.braveSearch.configured && telemetry.braveSearch.dailyLimit > 0
+                  ? `activo (${telemetry.braveSearch.dailyLimit}/día)`
+                  : telemetry.braveSearch.configured
+                    ? "cupo 0/día"
+                    : "sin clave"
+            }
+            tone={telemetry.braveSearch.configured && telemetry.braveSearch.dailyLimit > 0 && !telemetry.braveSearch.disabled ? "good" : "neutral"}
+          />
+          <StatTile
+            label="Actualizadas por cron (24h)"
+            value={telemetry.refreshUpdatedSum24h.toLocaleString("es-AR")}
+          />
         </div>
 
         <div className="mt-4 grid gap-4 lg:grid-cols-3">
