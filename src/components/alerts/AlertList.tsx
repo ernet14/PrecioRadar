@@ -59,6 +59,9 @@ function getAlertTypeLabel(alert: UserAlertListItem) {
   if (alert.alertType === "TARGET_PRICE") {
     return "Precio objetivo";
   }
+  if (alert.alertType === "ANY_DROP") {
+    return "Cualquier baja";
+  }
 
   return "Baja porcentual";
 }
@@ -66,6 +69,9 @@ function getAlertTypeLabel(alert: UserAlertListItem) {
 function getAlertConditionLabel(alert: UserAlertListItem) {
   if (alert.alertType === "TARGET_PRICE") {
     return `Avisame cuando baje de ${alert.targetPriceLabel ?? "-"}`;
+  }
+  if (alert.alertType === "ANY_DROP") {
+    return `Avisame si baja de ${alert.referencePriceLabel ?? alert.targetPriceLabel ?? "su precio inicial"}`;
   }
 
   return `Avisame si baja ${alert.targetPercentageLabel ?? "-"}`;

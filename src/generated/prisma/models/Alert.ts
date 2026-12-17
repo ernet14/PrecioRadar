@@ -29,11 +29,13 @@ export type AggregateAlert = {
 export type AlertAvgAggregateOutputType = {
   targetPrice: runtime.Decimal | null
   targetPercentage: runtime.Decimal | null
+  referencePrice: runtime.Decimal | null
 }
 
 export type AlertSumAggregateOutputType = {
   targetPrice: runtime.Decimal | null
   targetPercentage: runtime.Decimal | null
+  referencePrice: runtime.Decimal | null
 }
 
 export type AlertMinAggregateOutputType = {
@@ -43,6 +45,7 @@ export type AlertMinAggregateOutputType = {
   alertType: $Enums.AlertType | null
   targetPrice: runtime.Decimal | null
   targetPercentage: runtime.Decimal | null
+  referencePrice: runtime.Decimal | null
   notificationChannel: $Enums.NotificationChannel | null
   active: boolean | null
   paused: boolean | null
@@ -58,6 +61,7 @@ export type AlertMaxAggregateOutputType = {
   alertType: $Enums.AlertType | null
   targetPrice: runtime.Decimal | null
   targetPercentage: runtime.Decimal | null
+  referencePrice: runtime.Decimal | null
   notificationChannel: $Enums.NotificationChannel | null
   active: boolean | null
   paused: boolean | null
@@ -73,6 +77,7 @@ export type AlertCountAggregateOutputType = {
   alertType: number
   targetPrice: number
   targetPercentage: number
+  referencePrice: number
   notificationChannel: number
   active: number
   paused: number
@@ -86,11 +91,13 @@ export type AlertCountAggregateOutputType = {
 export type AlertAvgAggregateInputType = {
   targetPrice?: true
   targetPercentage?: true
+  referencePrice?: true
 }
 
 export type AlertSumAggregateInputType = {
   targetPrice?: true
   targetPercentage?: true
+  referencePrice?: true
 }
 
 export type AlertMinAggregateInputType = {
@@ -100,6 +107,7 @@ export type AlertMinAggregateInputType = {
   alertType?: true
   targetPrice?: true
   targetPercentage?: true
+  referencePrice?: true
   notificationChannel?: true
   active?: true
   paused?: true
@@ -115,6 +123,7 @@ export type AlertMaxAggregateInputType = {
   alertType?: true
   targetPrice?: true
   targetPercentage?: true
+  referencePrice?: true
   notificationChannel?: true
   active?: true
   paused?: true
@@ -130,6 +139,7 @@ export type AlertCountAggregateInputType = {
   alertType?: true
   targetPrice?: true
   targetPercentage?: true
+  referencePrice?: true
   notificationChannel?: true
   active?: true
   paused?: true
@@ -232,6 +242,7 @@ export type AlertGroupByOutputType = {
   alertType: $Enums.AlertType
   targetPrice: runtime.Decimal | null
   targetPercentage: runtime.Decimal | null
+  referencePrice: runtime.Decimal | null
   notificationChannel: $Enums.NotificationChannel
   active: boolean
   paused: boolean
@@ -270,6 +281,7 @@ export type AlertWhereInput = {
   alertType?: Prisma.EnumAlertTypeFilter<"Alert"> | $Enums.AlertType
   targetPrice?: Prisma.DecimalNullableFilter<"Alert"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: Prisma.DecimalNullableFilter<"Alert"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: Prisma.DecimalNullableFilter<"Alert"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel?: Prisma.EnumNotificationChannelFilter<"Alert"> | $Enums.NotificationChannel
   active?: Prisma.BoolFilter<"Alert"> | boolean
   paused?: Prisma.BoolFilter<"Alert"> | boolean
@@ -278,6 +290,7 @@ export type AlertWhereInput = {
   updatedAt?: Prisma.DateTimeFilter<"Alert"> | Date | string
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   product?: Prisma.XOR<Prisma.ProductScalarRelationFilter, Prisma.ProductWhereInput>
+  deliveries?: Prisma.AlertDeliveryListRelationFilter
 }
 
 export type AlertOrderByWithRelationInput = {
@@ -287,6 +300,7 @@ export type AlertOrderByWithRelationInput = {
   alertType?: Prisma.SortOrder
   targetPrice?: Prisma.SortOrderInput | Prisma.SortOrder
   targetPercentage?: Prisma.SortOrderInput | Prisma.SortOrder
+  referencePrice?: Prisma.SortOrderInput | Prisma.SortOrder
   notificationChannel?: Prisma.SortOrder
   active?: Prisma.SortOrder
   paused?: Prisma.SortOrder
@@ -295,6 +309,7 @@ export type AlertOrderByWithRelationInput = {
   updatedAt?: Prisma.SortOrder
   user?: Prisma.UserOrderByWithRelationInput
   product?: Prisma.ProductOrderByWithRelationInput
+  deliveries?: Prisma.AlertDeliveryOrderByRelationAggregateInput
 }
 
 export type AlertWhereUniqueInput = Prisma.AtLeast<{
@@ -307,6 +322,7 @@ export type AlertWhereUniqueInput = Prisma.AtLeast<{
   alertType?: Prisma.EnumAlertTypeFilter<"Alert"> | $Enums.AlertType
   targetPrice?: Prisma.DecimalNullableFilter<"Alert"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: Prisma.DecimalNullableFilter<"Alert"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: Prisma.DecimalNullableFilter<"Alert"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel?: Prisma.EnumNotificationChannelFilter<"Alert"> | $Enums.NotificationChannel
   active?: Prisma.BoolFilter<"Alert"> | boolean
   paused?: Prisma.BoolFilter<"Alert"> | boolean
@@ -315,6 +331,7 @@ export type AlertWhereUniqueInput = Prisma.AtLeast<{
   updatedAt?: Prisma.DateTimeFilter<"Alert"> | Date | string
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   product?: Prisma.XOR<Prisma.ProductScalarRelationFilter, Prisma.ProductWhereInput>
+  deliveries?: Prisma.AlertDeliveryListRelationFilter
 }, "id">
 
 export type AlertOrderByWithAggregationInput = {
@@ -324,6 +341,7 @@ export type AlertOrderByWithAggregationInput = {
   alertType?: Prisma.SortOrder
   targetPrice?: Prisma.SortOrderInput | Prisma.SortOrder
   targetPercentage?: Prisma.SortOrderInput | Prisma.SortOrder
+  referencePrice?: Prisma.SortOrderInput | Prisma.SortOrder
   notificationChannel?: Prisma.SortOrder
   active?: Prisma.SortOrder
   paused?: Prisma.SortOrder
@@ -347,6 +365,7 @@ export type AlertScalarWhereWithAggregatesInput = {
   alertType?: Prisma.EnumAlertTypeWithAggregatesFilter<"Alert"> | $Enums.AlertType
   targetPrice?: Prisma.DecimalNullableWithAggregatesFilter<"Alert"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: Prisma.DecimalNullableWithAggregatesFilter<"Alert"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: Prisma.DecimalNullableWithAggregatesFilter<"Alert"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel?: Prisma.EnumNotificationChannelWithAggregatesFilter<"Alert"> | $Enums.NotificationChannel
   active?: Prisma.BoolWithAggregatesFilter<"Alert"> | boolean
   paused?: Prisma.BoolWithAggregatesFilter<"Alert"> | boolean
@@ -360,6 +379,7 @@ export type AlertCreateInput = {
   alertType: $Enums.AlertType
   targetPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel: $Enums.NotificationChannel
   active?: boolean
   paused?: boolean
@@ -368,6 +388,7 @@ export type AlertCreateInput = {
   updatedAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutAlertsInput
   product: Prisma.ProductCreateNestedOneWithoutAlertsInput
+  deliveries?: Prisma.AlertDeliveryCreateNestedManyWithoutAlertInput
 }
 
 export type AlertUncheckedCreateInput = {
@@ -377,12 +398,14 @@ export type AlertUncheckedCreateInput = {
   alertType: $Enums.AlertType
   targetPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel: $Enums.NotificationChannel
   active?: boolean
   paused?: boolean
   lastNotifiedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  deliveries?: Prisma.AlertDeliveryUncheckedCreateNestedManyWithoutAlertInput
 }
 
 export type AlertUpdateInput = {
@@ -390,6 +413,7 @@ export type AlertUpdateInput = {
   alertType?: Prisma.EnumAlertTypeFieldUpdateOperationsInput | $Enums.AlertType
   targetPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel?: Prisma.EnumNotificationChannelFieldUpdateOperationsInput | $Enums.NotificationChannel
   active?: Prisma.BoolFieldUpdateOperationsInput | boolean
   paused?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -398,6 +422,7 @@ export type AlertUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutAlertsNestedInput
   product?: Prisma.ProductUpdateOneRequiredWithoutAlertsNestedInput
+  deliveries?: Prisma.AlertDeliveryUpdateManyWithoutAlertNestedInput
 }
 
 export type AlertUncheckedUpdateInput = {
@@ -407,12 +432,14 @@ export type AlertUncheckedUpdateInput = {
   alertType?: Prisma.EnumAlertTypeFieldUpdateOperationsInput | $Enums.AlertType
   targetPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel?: Prisma.EnumNotificationChannelFieldUpdateOperationsInput | $Enums.NotificationChannel
   active?: Prisma.BoolFieldUpdateOperationsInput | boolean
   paused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastNotifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  deliveries?: Prisma.AlertDeliveryUncheckedUpdateManyWithoutAlertNestedInput
 }
 
 export type AlertCreateManyInput = {
@@ -422,6 +449,7 @@ export type AlertCreateManyInput = {
   alertType: $Enums.AlertType
   targetPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel: $Enums.NotificationChannel
   active?: boolean
   paused?: boolean
@@ -435,6 +463,7 @@ export type AlertUpdateManyMutationInput = {
   alertType?: Prisma.EnumAlertTypeFieldUpdateOperationsInput | $Enums.AlertType
   targetPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel?: Prisma.EnumNotificationChannelFieldUpdateOperationsInput | $Enums.NotificationChannel
   active?: Prisma.BoolFieldUpdateOperationsInput | boolean
   paused?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -450,6 +479,7 @@ export type AlertUncheckedUpdateManyInput = {
   alertType?: Prisma.EnumAlertTypeFieldUpdateOperationsInput | $Enums.AlertType
   targetPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel?: Prisma.EnumNotificationChannelFieldUpdateOperationsInput | $Enums.NotificationChannel
   active?: Prisma.BoolFieldUpdateOperationsInput | boolean
   paused?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -475,6 +505,7 @@ export type AlertCountOrderByAggregateInput = {
   alertType?: Prisma.SortOrder
   targetPrice?: Prisma.SortOrder
   targetPercentage?: Prisma.SortOrder
+  referencePrice?: Prisma.SortOrder
   notificationChannel?: Prisma.SortOrder
   active?: Prisma.SortOrder
   paused?: Prisma.SortOrder
@@ -486,6 +517,7 @@ export type AlertCountOrderByAggregateInput = {
 export type AlertAvgOrderByAggregateInput = {
   targetPrice?: Prisma.SortOrder
   targetPercentage?: Prisma.SortOrder
+  referencePrice?: Prisma.SortOrder
 }
 
 export type AlertMaxOrderByAggregateInput = {
@@ -495,6 +527,7 @@ export type AlertMaxOrderByAggregateInput = {
   alertType?: Prisma.SortOrder
   targetPrice?: Prisma.SortOrder
   targetPercentage?: Prisma.SortOrder
+  referencePrice?: Prisma.SortOrder
   notificationChannel?: Prisma.SortOrder
   active?: Prisma.SortOrder
   paused?: Prisma.SortOrder
@@ -510,6 +543,7 @@ export type AlertMinOrderByAggregateInput = {
   alertType?: Prisma.SortOrder
   targetPrice?: Prisma.SortOrder
   targetPercentage?: Prisma.SortOrder
+  referencePrice?: Prisma.SortOrder
   notificationChannel?: Prisma.SortOrder
   active?: Prisma.SortOrder
   paused?: Prisma.SortOrder
@@ -521,6 +555,12 @@ export type AlertMinOrderByAggregateInput = {
 export type AlertSumOrderByAggregateInput = {
   targetPrice?: Prisma.SortOrder
   targetPercentage?: Prisma.SortOrder
+  referencePrice?: Prisma.SortOrder
+}
+
+export type AlertScalarRelationFilter = {
+  is?: Prisma.AlertWhereInput
+  isNot?: Prisma.AlertWhereInput
 }
 
 export type AlertCreateNestedManyWithoutUserInput = {
@@ -615,11 +655,26 @@ export type EnumNotificationChannelFieldUpdateOperationsInput = {
   set?: $Enums.NotificationChannel
 }
 
+export type AlertCreateNestedOneWithoutDeliveriesInput = {
+  create?: Prisma.XOR<Prisma.AlertCreateWithoutDeliveriesInput, Prisma.AlertUncheckedCreateWithoutDeliveriesInput>
+  connectOrCreate?: Prisma.AlertCreateOrConnectWithoutDeliveriesInput
+  connect?: Prisma.AlertWhereUniqueInput
+}
+
+export type AlertUpdateOneRequiredWithoutDeliveriesNestedInput = {
+  create?: Prisma.XOR<Prisma.AlertCreateWithoutDeliveriesInput, Prisma.AlertUncheckedCreateWithoutDeliveriesInput>
+  connectOrCreate?: Prisma.AlertCreateOrConnectWithoutDeliveriesInput
+  upsert?: Prisma.AlertUpsertWithoutDeliveriesInput
+  connect?: Prisma.AlertWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.AlertUpdateToOneWithWhereWithoutDeliveriesInput, Prisma.AlertUpdateWithoutDeliveriesInput>, Prisma.AlertUncheckedUpdateWithoutDeliveriesInput>
+}
+
 export type AlertCreateWithoutUserInput = {
   id?: string
   alertType: $Enums.AlertType
   targetPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel: $Enums.NotificationChannel
   active?: boolean
   paused?: boolean
@@ -627,6 +682,7 @@ export type AlertCreateWithoutUserInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   product: Prisma.ProductCreateNestedOneWithoutAlertsInput
+  deliveries?: Prisma.AlertDeliveryCreateNestedManyWithoutAlertInput
 }
 
 export type AlertUncheckedCreateWithoutUserInput = {
@@ -635,12 +691,14 @@ export type AlertUncheckedCreateWithoutUserInput = {
   alertType: $Enums.AlertType
   targetPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel: $Enums.NotificationChannel
   active?: boolean
   paused?: boolean
   lastNotifiedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  deliveries?: Prisma.AlertDeliveryUncheckedCreateNestedManyWithoutAlertInput
 }
 
 export type AlertCreateOrConnectWithoutUserInput = {
@@ -679,6 +737,7 @@ export type AlertScalarWhereInput = {
   alertType?: Prisma.EnumAlertTypeFilter<"Alert"> | $Enums.AlertType
   targetPrice?: Prisma.DecimalNullableFilter<"Alert"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: Prisma.DecimalNullableFilter<"Alert"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: Prisma.DecimalNullableFilter<"Alert"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel?: Prisma.EnumNotificationChannelFilter<"Alert"> | $Enums.NotificationChannel
   active?: Prisma.BoolFilter<"Alert"> | boolean
   paused?: Prisma.BoolFilter<"Alert"> | boolean
@@ -692,6 +751,7 @@ export type AlertCreateWithoutProductInput = {
   alertType: $Enums.AlertType
   targetPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel: $Enums.NotificationChannel
   active?: boolean
   paused?: boolean
@@ -699,6 +759,7 @@ export type AlertCreateWithoutProductInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutAlertsInput
+  deliveries?: Prisma.AlertDeliveryCreateNestedManyWithoutAlertInput
 }
 
 export type AlertUncheckedCreateWithoutProductInput = {
@@ -707,12 +768,14 @@ export type AlertUncheckedCreateWithoutProductInput = {
   alertType: $Enums.AlertType
   targetPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel: $Enums.NotificationChannel
   active?: boolean
   paused?: boolean
   lastNotifiedAt?: Date | string | null
   createdAt?: Date | string
   updatedAt?: Date | string
+  deliveries?: Prisma.AlertDeliveryUncheckedCreateNestedManyWithoutAlertInput
 }
 
 export type AlertCreateOrConnectWithoutProductInput = {
@@ -741,12 +804,93 @@ export type AlertUpdateManyWithWhereWithoutProductInput = {
   data: Prisma.XOR<Prisma.AlertUpdateManyMutationInput, Prisma.AlertUncheckedUpdateManyWithoutProductInput>
 }
 
+export type AlertCreateWithoutDeliveriesInput = {
+  id?: string
+  alertType: $Enums.AlertType
+  targetPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  targetPercentage?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  notificationChannel: $Enums.NotificationChannel
+  active?: boolean
+  paused?: boolean
+  lastNotifiedAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutAlertsInput
+  product: Prisma.ProductCreateNestedOneWithoutAlertsInput
+}
+
+export type AlertUncheckedCreateWithoutDeliveriesInput = {
+  id?: string
+  userId: string
+  productId: string
+  alertType: $Enums.AlertType
+  targetPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  targetPercentage?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  notificationChannel: $Enums.NotificationChannel
+  active?: boolean
+  paused?: boolean
+  lastNotifiedAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+}
+
+export type AlertCreateOrConnectWithoutDeliveriesInput = {
+  where: Prisma.AlertWhereUniqueInput
+  create: Prisma.XOR<Prisma.AlertCreateWithoutDeliveriesInput, Prisma.AlertUncheckedCreateWithoutDeliveriesInput>
+}
+
+export type AlertUpsertWithoutDeliveriesInput = {
+  update: Prisma.XOR<Prisma.AlertUpdateWithoutDeliveriesInput, Prisma.AlertUncheckedUpdateWithoutDeliveriesInput>
+  create: Prisma.XOR<Prisma.AlertCreateWithoutDeliveriesInput, Prisma.AlertUncheckedCreateWithoutDeliveriesInput>
+  where?: Prisma.AlertWhereInput
+}
+
+export type AlertUpdateToOneWithWhereWithoutDeliveriesInput = {
+  where?: Prisma.AlertWhereInput
+  data: Prisma.XOR<Prisma.AlertUpdateWithoutDeliveriesInput, Prisma.AlertUncheckedUpdateWithoutDeliveriesInput>
+}
+
+export type AlertUpdateWithoutDeliveriesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  alertType?: Prisma.EnumAlertTypeFieldUpdateOperationsInput | $Enums.AlertType
+  targetPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  targetPercentage?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  notificationChannel?: Prisma.EnumNotificationChannelFieldUpdateOperationsInput | $Enums.NotificationChannel
+  active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  paused?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lastNotifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutAlertsNestedInput
+  product?: Prisma.ProductUpdateOneRequiredWithoutAlertsNestedInput
+}
+
+export type AlertUncheckedUpdateWithoutDeliveriesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
+  productId?: Prisma.StringFieldUpdateOperationsInput | string
+  alertType?: Prisma.EnumAlertTypeFieldUpdateOperationsInput | $Enums.AlertType
+  targetPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  targetPercentage?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  notificationChannel?: Prisma.EnumNotificationChannelFieldUpdateOperationsInput | $Enums.NotificationChannel
+  active?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  paused?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  lastNotifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+}
+
 export type AlertCreateManyUserInput = {
   id?: string
   productId: string
   alertType: $Enums.AlertType
   targetPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel: $Enums.NotificationChannel
   active?: boolean
   paused?: boolean
@@ -760,6 +904,7 @@ export type AlertUpdateWithoutUserInput = {
   alertType?: Prisma.EnumAlertTypeFieldUpdateOperationsInput | $Enums.AlertType
   targetPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel?: Prisma.EnumNotificationChannelFieldUpdateOperationsInput | $Enums.NotificationChannel
   active?: Prisma.BoolFieldUpdateOperationsInput | boolean
   paused?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -767,6 +912,7 @@ export type AlertUpdateWithoutUserInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   product?: Prisma.ProductUpdateOneRequiredWithoutAlertsNestedInput
+  deliveries?: Prisma.AlertDeliveryUpdateManyWithoutAlertNestedInput
 }
 
 export type AlertUncheckedUpdateWithoutUserInput = {
@@ -775,12 +921,14 @@ export type AlertUncheckedUpdateWithoutUserInput = {
   alertType?: Prisma.EnumAlertTypeFieldUpdateOperationsInput | $Enums.AlertType
   targetPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel?: Prisma.EnumNotificationChannelFieldUpdateOperationsInput | $Enums.NotificationChannel
   active?: Prisma.BoolFieldUpdateOperationsInput | boolean
   paused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastNotifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  deliveries?: Prisma.AlertDeliveryUncheckedUpdateManyWithoutAlertNestedInput
 }
 
 export type AlertUncheckedUpdateManyWithoutUserInput = {
@@ -789,6 +937,7 @@ export type AlertUncheckedUpdateManyWithoutUserInput = {
   alertType?: Prisma.EnumAlertTypeFieldUpdateOperationsInput | $Enums.AlertType
   targetPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel?: Prisma.EnumNotificationChannelFieldUpdateOperationsInput | $Enums.NotificationChannel
   active?: Prisma.BoolFieldUpdateOperationsInput | boolean
   paused?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -803,6 +952,7 @@ export type AlertCreateManyProductInput = {
   alertType: $Enums.AlertType
   targetPrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel: $Enums.NotificationChannel
   active?: boolean
   paused?: boolean
@@ -816,6 +966,7 @@ export type AlertUpdateWithoutProductInput = {
   alertType?: Prisma.EnumAlertTypeFieldUpdateOperationsInput | $Enums.AlertType
   targetPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel?: Prisma.EnumNotificationChannelFieldUpdateOperationsInput | $Enums.NotificationChannel
   active?: Prisma.BoolFieldUpdateOperationsInput | boolean
   paused?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -823,6 +974,7 @@ export type AlertUpdateWithoutProductInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutAlertsNestedInput
+  deliveries?: Prisma.AlertDeliveryUpdateManyWithoutAlertNestedInput
 }
 
 export type AlertUncheckedUpdateWithoutProductInput = {
@@ -831,12 +983,14 @@ export type AlertUncheckedUpdateWithoutProductInput = {
   alertType?: Prisma.EnumAlertTypeFieldUpdateOperationsInput | $Enums.AlertType
   targetPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel?: Prisma.EnumNotificationChannelFieldUpdateOperationsInput | $Enums.NotificationChannel
   active?: Prisma.BoolFieldUpdateOperationsInput | boolean
   paused?: Prisma.BoolFieldUpdateOperationsInput | boolean
   lastNotifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  deliveries?: Prisma.AlertDeliveryUncheckedUpdateManyWithoutAlertNestedInput
 }
 
 export type AlertUncheckedUpdateManyWithoutProductInput = {
@@ -845,6 +999,7 @@ export type AlertUncheckedUpdateManyWithoutProductInput = {
   alertType?: Prisma.EnumAlertTypeFieldUpdateOperationsInput | $Enums.AlertType
   targetPrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   targetPercentage?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  referencePrice?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
   notificationChannel?: Prisma.EnumNotificationChannelFieldUpdateOperationsInput | $Enums.NotificationChannel
   active?: Prisma.BoolFieldUpdateOperationsInput | boolean
   paused?: Prisma.BoolFieldUpdateOperationsInput | boolean
@@ -853,6 +1008,35 @@ export type AlertUncheckedUpdateManyWithoutProductInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
+
+/**
+ * Count Type AlertCountOutputType
+ */
+
+export type AlertCountOutputType = {
+  deliveries: number
+}
+
+export type AlertCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  deliveries?: boolean | AlertCountOutputTypeCountDeliveriesArgs
+}
+
+/**
+ * AlertCountOutputType without action
+ */
+export type AlertCountOutputTypeDefaultArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the AlertCountOutputType
+   */
+  select?: Prisma.AlertCountOutputTypeSelect<ExtArgs> | null
+}
+
+/**
+ * AlertCountOutputType without action
+ */
+export type AlertCountOutputTypeCountDeliveriesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.AlertDeliveryWhereInput
+}
 
 
 export type AlertSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -862,6 +1046,7 @@ export type AlertSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   alertType?: boolean
   targetPrice?: boolean
   targetPercentage?: boolean
+  referencePrice?: boolean
   notificationChannel?: boolean
   active?: boolean
   paused?: boolean
@@ -870,6 +1055,8 @@ export type AlertSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   updatedAt?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   product?: boolean | Prisma.ProductDefaultArgs<ExtArgs>
+  deliveries?: boolean | Prisma.Alert$deliveriesArgs<ExtArgs>
+  _count?: boolean | Prisma.AlertCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["alert"]>
 
 export type AlertSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -879,6 +1066,7 @@ export type AlertSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   alertType?: boolean
   targetPrice?: boolean
   targetPercentage?: boolean
+  referencePrice?: boolean
   notificationChannel?: boolean
   active?: boolean
   paused?: boolean
@@ -896,6 +1084,7 @@ export type AlertSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   alertType?: boolean
   targetPrice?: boolean
   targetPercentage?: boolean
+  referencePrice?: boolean
   notificationChannel?: boolean
   active?: boolean
   paused?: boolean
@@ -913,6 +1102,7 @@ export type AlertSelectScalar = {
   alertType?: boolean
   targetPrice?: boolean
   targetPercentage?: boolean
+  referencePrice?: boolean
   notificationChannel?: boolean
   active?: boolean
   paused?: boolean
@@ -921,10 +1111,12 @@ export type AlertSelectScalar = {
   updatedAt?: boolean
 }
 
-export type AlertOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "productId" | "alertType" | "targetPrice" | "targetPercentage" | "notificationChannel" | "active" | "paused" | "lastNotifiedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["alert"]>
+export type AlertOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "productId" | "alertType" | "targetPrice" | "targetPercentage" | "referencePrice" | "notificationChannel" | "active" | "paused" | "lastNotifiedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["alert"]>
 export type AlertInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   product?: boolean | Prisma.ProductDefaultArgs<ExtArgs>
+  deliveries?: boolean | Prisma.Alert$deliveriesArgs<ExtArgs>
+  _count?: boolean | Prisma.AlertCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type AlertIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
@@ -940,6 +1132,7 @@ export type $AlertPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   objects: {
     user: Prisma.$UserPayload<ExtArgs>
     product: Prisma.$ProductPayload<ExtArgs>
+    deliveries: Prisma.$AlertDeliveryPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -948,6 +1141,7 @@ export type $AlertPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
     alertType: $Enums.AlertType
     targetPrice: runtime.Decimal | null
     targetPercentage: runtime.Decimal | null
+    referencePrice: runtime.Decimal | null
     notificationChannel: $Enums.NotificationChannel
     active: boolean
     paused: boolean
@@ -1350,6 +1544,7 @@ export interface Prisma__AlertClient<T, Null = never, ExtArgs extends runtime.Ty
   readonly [Symbol.toStringTag]: "PrismaPromise"
   user<T extends Prisma.UserDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.UserDefaultArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   product<T extends Prisma.ProductDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.ProductDefaultArgs<ExtArgs>>): Prisma.Prisma__ProductClient<runtime.Types.Result.GetResult<Prisma.$ProductPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
+  deliveries<T extends Prisma.Alert$deliveriesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Alert$deliveriesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AlertDeliveryPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -1385,6 +1580,7 @@ export interface AlertFieldRefs {
   readonly alertType: Prisma.FieldRef<"Alert", 'AlertType'>
   readonly targetPrice: Prisma.FieldRef<"Alert", 'Decimal'>
   readonly targetPercentage: Prisma.FieldRef<"Alert", 'Decimal'>
+  readonly referencePrice: Prisma.FieldRef<"Alert", 'Decimal'>
   readonly notificationChannel: Prisma.FieldRef<"Alert", 'NotificationChannel'>
   readonly active: Prisma.FieldRef<"Alert", 'Boolean'>
   readonly paused: Prisma.FieldRef<"Alert", 'Boolean'>
@@ -1789,6 +1985,30 @@ export type AlertDeleteManyArgs<ExtArgs extends runtime.Types.Extensions.Interna
    * Limit how many Alerts to delete.
    */
   limit?: number
+}
+
+/**
+ * Alert.deliveries
+ */
+export type Alert$deliveriesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the AlertDelivery
+   */
+  select?: Prisma.AlertDeliverySelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the AlertDelivery
+   */
+  omit?: Prisma.AlertDeliveryOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AlertDeliveryInclude<ExtArgs> | null
+  where?: Prisma.AlertDeliveryWhereInput
+  orderBy?: Prisma.AlertDeliveryOrderByWithRelationInput | Prisma.AlertDeliveryOrderByWithRelationInput[]
+  cursor?: Prisma.AlertDeliveryWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.AlertDeliveryScalarFieldEnum | Prisma.AlertDeliveryScalarFieldEnum[]
 }
 
 /**

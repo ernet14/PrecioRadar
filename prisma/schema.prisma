@@ -15,6 +15,7 @@ enum UserRole {
 enum AlertType {
   TARGET_PRICE
   PERCENTAGE_DROP
+  ANY_DROP
 }
 
 enum NotificationChannel {
@@ -279,6 +280,7 @@ model Alert {
   alertType           AlertType
   targetPrice         Decimal?            @db.Decimal(14, 2)
   targetPercentage    Decimal?            @db.Decimal(5, 2)
+  referencePrice      Decimal?            @db.Decimal(14, 2)
   notificationChannel NotificationChannel
   active              Boolean             @default(true)
   paused              Boolean             @default(false)
@@ -288,10 +290,33 @@ model Alert {
 
   user                User                @relation(fields: [userId], references: [id])
   product             Product             @relation(fields: [productId], references: [id])
+  deliveries          AlertDelivery[]
 
   @@index([userId, active])
   @@index([productId])
   @@index([lastNotifiedAt])
+}
+
+model AlertDelivery {
+  id          String    @id @default(uuid()) @db.Uuid
+  alertId     String    @db.Uuid
+  userId      String    @db.Uuid
+  bucket      String
+  channel     String
+  status      String
+  attempts    Int       @default(1)
+  lastError   String?
+  payload     Json
+  nextRetryAt DateTime?
+  sentAt      DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  alert       Alert     @relation(fields: [alertId], references: [id], onDelete: Cascade)
+
+  @@unique([alertId, bucket, channel])
+  @@index([status, nextRetryAt])
+  @@index([userId, createdAt])
 }
 
 model Notification {

@@ -287,6 +287,9 @@ function getAlertTypeLabel(alert: UserAlertListItem) {
   if (alert.alertType === "TARGET_PRICE") {
     return `Precio objetivo: ${alert.targetPriceLabel ?? "-"}`;
   }
+  if (alert.alertType === "ANY_DROP") {
+    return `Cualquier baja desde ${alert.referencePriceLabel ?? "precio inicial"}`;
+  }
 
   return `Baja porcentual: ${alert.targetPercentageLabel ?? "-"}`;
 }

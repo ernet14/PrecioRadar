@@ -19,7 +19,8 @@ export type UserRole = (typeof UserRole)[keyof typeof UserRole]
 
 export const AlertType = {
   TARGET_PRICE: 'TARGET_PRICE',
-  PERCENTAGE_DROP: 'PERCENTAGE_DROP'
+  PERCENTAGE_DROP: 'PERCENTAGE_DROP',
+  ANY_DROP: 'ANY_DROP'
 } as const
 
 export type AlertType = (typeof AlertType)[keyof typeof AlertType]

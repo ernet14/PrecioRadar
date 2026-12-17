@@ -80,7 +80,9 @@ function parseCreateAlertInput(formData: FormData): CreateAlertInput | null {
   const parsed = createAlertSchema.safeParse(
     alertType === "TARGET_PRICE"
       ? { alertType, productSlug, targetPrice: getNumberValue(formData, "targetPrice") }
-      : { alertType, productSlug, targetPercentage: getNumberValue(formData, "targetPercentage") },
+      : alertType === "PERCENTAGE_DROP"
+        ? { alertType, productSlug, targetPercentage: getNumberValue(formData, "targetPercentage") }
+        : { alertType, productSlug },
   );
 
   if (!parsed.success) return null;
@@ -90,6 +92,13 @@ function parseCreateAlertInput(formData: FormData): CreateAlertInput | null {
       alertType: parsed.data.alertType,
       productSlug: parsed.data.productSlug,
       targetPrice: parsed.data.targetPrice,
+    };
+  }
+
+  if (parsed.data.alertType === "ANY_DROP") {
+    return {
+      alertType: "ANY_DROP",
+      productSlug: parsed.data.productSlug,
     };
   }
 

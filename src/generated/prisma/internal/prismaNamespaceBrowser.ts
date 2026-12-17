@@ -60,6 +60,7 @@ export const ModelName = {
   ProductImportDraft: 'ProductImportDraft',
   TrackedProduct: 'TrackedProduct',
   Alert: 'Alert',
+  AlertDelivery: 'AlertDelivery',
   Notification: 'Notification',
   ClickTracking: 'ClickTracking',
   ProductReview: 'ProductReview',
@@ -281,6 +282,7 @@ export const AlertScalarFieldEnum = {
   alertType: 'alertType',
   targetPrice: 'targetPrice',
   targetPercentage: 'targetPercentage',
+  referencePrice: 'referencePrice',
   notificationChannel: 'notificationChannel',
   active: 'active',
   paused: 'paused',
@@ -290,6 +292,25 @@ export const AlertScalarFieldEnum = {
 } as const
 
 export type AlertScalarFieldEnum = (typeof AlertScalarFieldEnum)[keyof typeof AlertScalarFieldEnum]
+
+
+export const AlertDeliveryScalarFieldEnum = {
+  id: 'id',
+  alertId: 'alertId',
+  userId: 'userId',
+  bucket: 'bucket',
+  channel: 'channel',
+  status: 'status',
+  attempts: 'attempts',
+  lastError: 'lastError',
+  payload: 'payload',
+  nextRetryAt: 'nextRetryAt',
+  sentAt: 'sentAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type AlertDeliveryScalarFieldEnum = (typeof AlertDeliveryScalarFieldEnum)[keyof typeof AlertDeliveryScalarFieldEnum]
 
 
 export const NotificationScalarFieldEnum = {

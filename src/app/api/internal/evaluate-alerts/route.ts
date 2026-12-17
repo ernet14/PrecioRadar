@@ -3,7 +3,10 @@ import {
   cronUnauthorizedResponse,
   noStoreHeaders,
 } from "@/lib/cronAuth";
-import { evaluateAllUserAlerts } from "@/services/alertService";
+import {
+  evaluateAllUserAlerts,
+  retryFailedAlertDeliveries,
+} from "@/services/alertService";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -18,7 +21,15 @@ async function handleEvaluateAlerts(request: Request) {
   const result = await evaluateAllUserAlerts();
 
   if (result.status === "evaluated") {
-    return Response.json(result, { headers: noStoreHeaders });
+    const retries = await retryFailedAlertDeliveries().catch(() => ({
+      status: "error" as const,
+      checked: 0,
+      retried: 0,
+      sent: 0,
+      failed: 0,
+      dead: 0,
+    }));
+    return Response.json({ ...result, retries }, { headers: noStoreHeaders });
   }
 
   if (result.status === "database_unavailable") {

@@ -1,3 +1,4 @@
+import type { AlertType } from "@/generated/prisma/client";
 import { getPrismaClient } from "@/lib/prisma";
 import { getSiteUrl } from "@/lib/seo/site";
 import { formatCurrencyARS } from "@/lib/utils";
@@ -24,6 +25,9 @@ export function getActiveAlertLimit(isAdmin = false): number {
 export const ALERT_NOTIFICATION_COOLDOWN_HOURS = 24;
 export const ALERT_PERCENTAGE_LOOKBACK_DAYS = 90;
 
+export const ALERT_DELIVERY_MAX_ATTEMPTS = 3;
+const ALERT_RETRY_BACKOFF_MINUTES = [15, 60, 180];
+
 export type CreateAlertInput =
   | {
       alertType: "TARGET_PRICE";
@@ -34,6 +38,10 @@ export type CreateAlertInput =
       alertType: "PERCENTAGE_DROP";
       productSlug: string;
       targetPercentage: number;
+    }
+  | {
+      alertType: "ANY_DROP";
+      productSlug: string;
     };
 
 export type CreateAlertResult =
@@ -60,9 +68,10 @@ export type UserAlertListItem = {
   productImageUrl?: string | null;
   currentPriceLabel: string;
   storeName: string;
-  alertType: "TARGET_PRICE" | "PERCENTAGE_DROP";
+  alertType: AlertType;
   targetPriceLabel?: string | null;
   targetPercentageLabel?: string | null;
+  referencePriceLabel?: string | null;
   active: boolean;
   paused: boolean;
   createdAt: Date;
@@ -200,6 +209,9 @@ function hasValidTarget(input: CreateAlertInput) {
   if (input.alertType === "TARGET_PRICE") {
     return Number.isFinite(input.targetPrice) && input.targetPrice > 0;
   }
+  if (input.alertType === "ANY_DROP") {
+    return true;
+  }
 
   return (
     Number.isFinite(input.targetPercentage) &&
@@ -227,9 +239,10 @@ async function countActiveAlerts(userId: string) {
 function createUserAlertListItem(
   alert: {
     id: string;
-    alertType: "TARGET_PRICE" | "PERCENTAGE_DROP";
+    alertType: AlertType;
     targetPrice: unknown;
     targetPercentage: unknown;
+    referencePrice?: unknown;
     active: boolean;
     paused: boolean;
     createdAt: Date;
@@ -245,6 +258,10 @@ function createUserAlertListItem(
     alert.targetPercentage === null || alert.targetPercentage === undefined
       ? null
       : Number(alert.targetPercentage);
+  const referencePrice =
+    alert.referencePrice === null || alert.referencePrice === undefined
+      ? null
+      : Number(alert.referencePrice);
 
   return {
     id: alert.id,
@@ -262,6 +279,10 @@ function createUserAlertListItem(
       targetPercentage === null || Number.isNaN(targetPercentage)
         ? null
         : `${targetPercentage}%`,
+    referencePriceLabel:
+      referencePrice === null || Number.isNaN(referencePrice)
+        ? null
+        : formatCurrencyARS(referencePrice),
     active: alert.active,
     paused: alert.paused,
     createdAt: alert.createdAt,
@@ -277,6 +298,28 @@ function wasNotifiedRecently(lastNotifiedAt: Date | null, now: Date) {
   return now.getTime() - lastNotifiedAt.getTime() < cooldownMs;
 }
 
+/**
+ * Calcula el máximo reciente descartando precios anómalos (p. ej. un error de
+ * importación 10× por encima de la mediana) para no disparar falsas bajas porcentuales.
+ */
+export function computeSanitizedRecentMaxPrice(prices: number[]): number {
+  const valid = prices
+    .filter((p) => Number.isFinite(p) && p > 0)
+    .sort((a, b) => a - b);
+  if (valid.length === 0) return 0;
+  if (valid.length === 1) return valid[0];
+  if (valid.length === 2) {
+    return valid[1] / valid[0] > 2.5 ? valid[0] : valid[1];
+  }
+  const mid = Math.floor(valid.length / 2);
+  const median =
+    valid.length % 2 === 0 ? (valid[mid - 1] + valid[mid]) / 2 : valid[mid];
+  const upper = median * 2.0;
+  const lower = median * 0.5;
+  const inliers = valid.filter((p) => p >= lower && p <= upper);
+  return inliers.length > 0 ? inliers[inliers.length - 1] : median;
+}
+
 export function getPercentageDropFromMaxPrice(currentPrice: number, recentMaxPrice: number) {
   if (recentMaxPrice <= 0 || currentPrice <= 0 || currentPrice >= recentMaxPrice) {
     return 0;
@@ -290,13 +333,15 @@ function getAlertMatchMessage({
   currentPrice,
   productName,
   recentMaxPrice,
+  referencePrice,
   targetPercentage,
   targetPrice,
 }: {
-  alertType: "TARGET_PRICE" | "PERCENTAGE_DROP";
+  alertType: AlertType;
   currentPrice: number;
   productName: string;
   recentMaxPrice: number;
+  referencePrice: number | null;
   targetPercentage: number | null;
   targetPrice: number | null;
 }) {
@@ -313,6 +358,23 @@ function getAlertMatchMessage({
       message: `${productName} está en ${formatCurrencyARS(
         currentPrice,
       )}, dentro de tu objetivo de ${formatCurrencyARS(targetPrice)}.`,
+    };
+  }
+
+  if (alertType === "ANY_DROP") {
+    if (referencePrice === null || referencePrice <= 0 || currentPrice >= referencePrice - 0.005) {
+      return null;
+    }
+    const diff = referencePrice - currentPrice;
+    const pct = (diff / referencePrice) * 100;
+    return {
+      conditionLabel: `Bajó ${formatCurrencyARS(diff)} (${pct.toFixed(1)}%) desde ${formatCurrencyARS(
+        referencePrice,
+      )}`,
+      title: "Bajó un producto que seguís",
+      message: `${productName} bajó de ${formatCurrencyARS(
+        referencePrice,
+      )} a ${formatCurrencyARS(currentPrice)} (-${pct.toFixed(1)}%).`,
     };
   }
 
@@ -441,6 +503,31 @@ export async function createAlert(
       return { status: "limit_reached", limit };
     }
 
+    // Capturar el precio base real en servidor cuando el usuario crea ANY_DROP
+    // (o como referencia informativa si existe una oferta verificada). Nunca se toma del cliente.
+    let referencePrice: number | null = null;
+    const baselineOffer = await prisma.productOffer.findFirst({
+      where: {
+        productId: product.id,
+        isDemo: false,
+        available: true,
+        priceVerified: true,
+        currency: "ARS",
+        price: { gt: 0 },
+        consecutiveFailures: 0,
+        lastError: null,
+        matchConfidence: { gte: 95 },
+        store: { isDemo: false, active: true, deletedAt: null },
+      },
+      orderBy: [{ price: "asc" }, { lastCheckedAt: "desc" }],
+      select: { price: true },
+    });
+    if (baselineOffer) {
+      referencePrice = Number(baselineOffer.price);
+    } else if (input.alertType === "ANY_DROP") {
+      return { status: "invalid" };
+    }
+
     await prisma.alert.create({
       data: {
         userId,
@@ -452,6 +539,7 @@ export async function createAlert(
           input.alertType === "PERCENTAGE_DROP"
             ? input.targetPercentage
             : null,
+        referencePrice,
         notificationChannel: "INTERNAL",
         active: true,
         paused: false,
@@ -583,6 +671,10 @@ export async function listUserAlerts(
         alert.targetPrice === null ? null : Number(alert.targetPrice);
       const targetPercentage =
         alert.targetPercentage === null ? null : Number(alert.targetPercentage);
+      const referencePrice =
+        alert.referencePrice === null || alert.referencePrice === undefined
+          ? null
+          : Number(alert.referencePrice);
 
       // Fallback con lo persistido: si el detalle no resuelve, igual mostramos
       // la alerta (sin precio actual) en vez de dropearla.
@@ -602,6 +694,10 @@ export async function listUserAlerts(
           targetPercentage === null || Number.isNaN(targetPercentage)
             ? null
             : `${targetPercentage}%`,
+        referencePriceLabel:
+          referencePrice === null || Number.isNaN(referencePrice)
+            ? null
+            : formatCurrencyARS(referencePrice),
         active: alert.active,
         paused: alert.paused,
         createdAt: alert.createdAt,
@@ -700,6 +796,8 @@ async function evaluateAlertQuery(
         ...where,
         active: true,
         paused: false,
+        // Nunca evaluar ni enviar alertas a cuentas marcadas como eliminadas.
+        user: { deletedAt: null },
       },
       include: {
         product: {
@@ -772,7 +870,7 @@ async function evaluateAlertQuery(
       if (recentMaxCache.has(productId)) {
         return recentMaxCache.get(productId) ?? 0;
       }
-      const agg = await prisma.priceHistory.aggregate({
+      const rows = await prisma.priceHistory.findMany({
         where: {
           productId,
           isDemo: false,
@@ -780,9 +878,11 @@ async function evaluateAlertQuery(
           price: { gt: 0 },
           recordedAt: { gte: lookbackSince, lte: new Date(now.getTime() + 60_000) },
         },
-        _max: { price: true },
+        orderBy: { recordedAt: "desc" },
+        select: { price: true },
+        take: 200,
       });
-      const value = agg._max.price ? Number(agg._max.price) : 0;
+      const value = computeSanitizedRecentMaxPrice(rows.map((r) => Number(r.price)));
       recentMaxCache.set(productId, value);
       return value;
     };
@@ -814,6 +914,10 @@ async function evaluateAlertQuery(
         currentPrice: bestOffer.price,
         productName: alert.product.name,
         recentMaxPrice,
+        referencePrice:
+          alert.referencePrice === null || alert.referencePrice === undefined
+            ? null
+            : Number(alert.referencePrice),
         targetPercentage:
           alert.targetPercentage === null ? null : Number(alert.targetPercentage),
         targetPrice: alert.targetPrice === null ? null : Number(alert.targetPrice),
@@ -857,9 +961,10 @@ async function evaluateAlertQuery(
         continue;
       }
 
+      const comparisonUrl = getComparisonUrl(alert.product.slug);
       const emailResult = await sendEmail({
         alertId: alert.id,
-        comparisonUrl: getComparisonUrl(alert.product.slug),
+        comparisonUrl,
         conditionLabel: notification.conditionLabel,
         idempotencyBucket,
         product: { name: alert.product.name, bestOffer },
@@ -870,13 +975,68 @@ async function evaluateAlertQuery(
       }));
       trackEmailResult(emailResult, emailCounts);
 
-      const pushResult = await sendPush(alert.userId, {
+      const pushPayload = {
         title: notification.title,
         body: notification.message,
         url: `/producto/${alert.product.slug}`,
         tag: `alert-${alert.id}`,
-      }).catch((): SendPushResult => ({ sent: 0, failed: 1, removed: 0 }));
+      };
+      const pushResult = await sendPush(alert.userId, pushPayload).catch(
+        (): SendPushResult => ({ sent: 0, failed: 1, removed: 0 }),
+      );
       trackPushResult(pushResult, counts);
+
+      // Registrar estado por canal para reintentar solo los canales fallidos sin duplicar entregas.
+      const firstRetryAt = new Date(now.getTime() + ALERT_RETRY_BACKOFF_MINUTES[0] * 60_000);
+      const deliveryWrites: Promise<unknown>[] = [
+        recordAlertDelivery(prisma, {
+          alertId: alert.id,
+          userId: alert.userId,
+          bucket: idempotencyBucket,
+          channel: "INTERNAL",
+          status: "sent",
+          payload: { title: notification.title },
+          now,
+        }),
+      ];
+      if (emailResult.status !== "skipped") {
+        deliveryWrites.push(
+          recordAlertDelivery(prisma, {
+            alertId: alert.id,
+            userId: alert.userId,
+            bucket: idempotencyBucket,
+            channel: "EMAIL",
+            status: emailResult.status === "sent" ? "sent" : "failed",
+            lastError: emailResult.status === "failed" ? emailResult.error : null,
+            nextRetryAt: emailResult.status === "failed" ? firstRetryAt : null,
+            payload: {
+              comparisonUrl,
+              conditionLabel: notification.conditionLabel,
+              productName: alert.product.name,
+              bestOffer,
+              recipientEmail: alert.user.email,
+            },
+            now,
+          }),
+        );
+      }
+      if (!pushResult.skipped && (pushResult.sent > 0 || pushResult.failed > 0)) {
+        const pushFailedOnly = pushResult.sent === 0 && pushResult.failed > 0;
+        deliveryWrites.push(
+          recordAlertDelivery(prisma, {
+            alertId: alert.id,
+            userId: alert.userId,
+            bucket: idempotencyBucket,
+            channel: "PUSH",
+            status: pushFailedOnly ? "failed" : "sent",
+            lastError: pushFailedOnly ? "push_delivery_failed" : null,
+            nextRetryAt: pushFailedOnly ? firstRetryAt : null,
+            payload: pushPayload,
+            now,
+          }),
+        );
+      }
+      await Promise.allSettled(deliveryWrites);
 
       counts.createdCount += 1;
     }
@@ -935,6 +1095,212 @@ export async function evaluateAlertsForProducts(
   const { userIds: _ignored, ...rest } = res;
   void _ignored;
   return rest;
+}
+
+export type RetryDeliveriesResult = {
+  status: "ok" | "database_unavailable" | "error";
+  checked: number;
+  retried: number;
+  sent: number;
+  failed: number;
+  dead: number;
+};
+
+async function recordAlertDelivery(
+  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  input: {
+    alertId: string;
+    userId: string;
+    bucket: string;
+    channel: "INTERNAL" | "EMAIL" | "PUSH";
+    status: "sent" | "failed";
+    lastError?: string | null;
+    nextRetryAt?: Date | null;
+    payload: Record<string, unknown>;
+    now: Date;
+  },
+) {
+  try {
+    if (input.status === "failed") {
+      const existing = await prisma.alertDelivery.findUnique({
+        where: {
+          alertId_bucket_channel: {
+            alertId: input.alertId,
+            bucket: input.bucket,
+            channel: input.channel,
+          },
+        },
+        select: { status: true },
+      });
+      if (existing?.status === "sent") return;
+    }
+    await prisma.alertDelivery.upsert({
+      where: {
+        alertId_bucket_channel: {
+          alertId: input.alertId,
+          bucket: input.bucket,
+          channel: input.channel,
+        },
+      },
+      create: {
+        alertId: input.alertId,
+        userId: input.userId,
+        bucket: input.bucket,
+        channel: input.channel,
+        status: input.status,
+        attempts: 1,
+        lastError: input.lastError?.slice(0, 300) ?? null,
+        payload: input.payload as never,
+        nextRetryAt: input.nextRetryAt ?? null,
+        sentAt: input.status === "sent" ? input.now : null,
+      },
+      update: {
+        // Nunca sobrescribir un envío ya confirmado.
+        status: input.status,
+        lastError: input.lastError?.slice(0, 300) ?? null,
+        nextRetryAt: input.nextRetryAt ?? null,
+        sentAt: input.status === "sent" ? input.now : undefined,
+      },
+    });
+  } catch (error) {
+    logger.warn("Unable to record AlertDelivery state.", { error });
+  }
+}
+
+/**
+ * Reintenta únicamente los envíos de EMAIL o PUSH fallidos cuyo backoff venció,
+ * sin volver a crear notificaciones internas ni duplicar canales ya entregados.
+ */
+export async function retryFailedAlertDeliveries(
+  opts: {
+    now?: Date;
+    limit?: number;
+    sendEmail?: typeof sendAlertFulfilledEmail;
+    sendPush?: typeof sendPushToUser;
+  } = {},
+): Promise<RetryDeliveriesResult> {
+  const prisma = getPrismaClient();
+  if (!prisma) {
+    return { status: "database_unavailable", checked: 0, retried: 0, sent: 0, failed: 0, dead: 0 };
+  }
+  const now = opts.now ?? new Date();
+  const limit = Math.min(50, Math.max(1, opts.limit ?? 20));
+  const sendEmail = opts.sendEmail ?? sendAlertFulfilledEmail;
+  const sendPush = opts.sendPush ?? sendPushToUser;
+
+  try {
+    const due = await prisma.alertDelivery.findMany({
+      where: {
+        status: "failed",
+        channel: { in: ["EMAIL", "PUSH"] },
+        attempts: { lt: ALERT_DELIVERY_MAX_ATTEMPTS },
+        nextRetryAt: { lte: now },
+        alert: { active: true, paused: false, user: { deletedAt: null } },
+      },
+      orderBy: [{ nextRetryAt: "asc" }],
+      take: limit,
+    });
+
+    let retried = 0;
+    let sent = 0;
+    let failed = 0;
+    let dead = 0;
+
+    for (const row of due) {
+      // Lock optimista atómico para evitar reintentos concurrentes duplicados.
+      const nextAttempts = row.attempts + 1;
+      const claimed = await prisma.alertDelivery.updateMany({
+        where: { id: row.id, status: "failed", attempts: row.attempts },
+        data: { status: "retrying", attempts: nextAttempts },
+      });
+      if (claimed.count === 0) continue;
+      retried += 1;
+
+      const payload = (row.payload && typeof row.payload === "object"
+        ? row.payload
+        : {}) as Record<string, unknown>;
+      let ok = false;
+      let errMsg: string | null = null;
+
+      if (row.channel === "EMAIL") {
+        const offer = payload.bestOffer as
+          | { storeName: string; price: number; productUrl: string }
+          | undefined;
+        const emailRes = await sendEmail({
+          alertId: row.alertId,
+          comparisonUrl: String(payload.comparisonUrl ?? getSiteUrl()),
+          conditionLabel: String(payload.conditionLabel ?? "Alerta cumplida"),
+          idempotencyBucket: row.bucket,
+          product: {
+            name: String(payload.productName ?? "Producto"),
+            bestOffer: offer ?? { storeName: "Tienda", price: 0, productUrl: getSiteUrl() },
+          },
+          recipientEmail:
+            typeof payload.recipientEmail === "string" ? payload.recipientEmail : null,
+        }).catch((e): SendAlertEmailResult => ({
+          status: "failed",
+          error: e instanceof Error ? e.message : "Unknown email error.",
+        }));
+        ok = emailRes.status === "sent";
+        if (emailRes.status === "failed") errMsg = emailRes.error;
+        if (emailRes.status === "skipped") {
+          await prisma.alertDelivery.update({
+            where: { id: row.id },
+            data: { status: "skipped", lastError: emailRes.reason, nextRetryAt: null },
+          });
+          continue;
+        }
+      } else if (row.channel === "PUSH") {
+        const pushRes = await sendPush(row.userId, {
+          title: String(payload.title ?? "PrecioRadar"),
+          body: typeof payload.body === "string" ? payload.body : undefined,
+          url: typeof payload.url === "string" ? payload.url : "/",
+          tag: typeof payload.tag === "string" ? payload.tag : `alert-${row.alertId}`,
+        }).catch((): SendPushResult => ({ sent: 0, failed: 1, removed: 0 }));
+        ok = pushRes.sent > 0;
+        if (!ok && pushRes.skipped) {
+          await prisma.alertDelivery.update({
+            where: { id: row.id },
+            data: { status: "skipped", lastError: pushRes.reason ?? "skipped", nextRetryAt: null },
+          });
+          continue;
+        }
+        if (!ok) errMsg = "push_delivery_failed";
+      }
+
+      if (ok) {
+        sent += 1;
+        await prisma.alertDelivery.update({
+          where: { id: row.id },
+          data: { status: "sent", sentAt: now, lastError: null, nextRetryAt: null },
+        });
+      } else if (nextAttempts >= ALERT_DELIVERY_MAX_ATTEMPTS) {
+        dead += 1;
+        failed += 1;
+        await prisma.alertDelivery.update({
+          where: { id: row.id },
+          data: { status: "dead", lastError: errMsg?.slice(0, 300) ?? "max_attempts", nextRetryAt: null },
+        });
+      } else {
+        failed += 1;
+        const backoffMin =
+          ALERT_RETRY_BACKOFF_MINUTES[Math.min(nextAttempts - 1, ALERT_RETRY_BACKOFF_MINUTES.length - 1)];
+        await prisma.alertDelivery.update({
+          where: { id: row.id },
+          data: {
+            status: "failed",
+            lastError: errMsg?.slice(0, 300) ?? "retry_failed",
+            nextRetryAt: new Date(now.getTime() + backoffMin * 60_000),
+          },
+        });
+      }
+    }
+
+    return { status: "ok", checked: due.length, retried, sent, failed, dead };
+  } catch (error) {
+    logger.warn("Unable to retry failed alert deliveries.", { error });
+    return { status: "error", checked: 0, retried: 0, sent: 0, failed: 0, dead: 0 };
+  }
 }
 
 export async function evaluateAllUserAlerts(

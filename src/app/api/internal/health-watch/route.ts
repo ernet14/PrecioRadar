@@ -5,7 +5,10 @@ import {
   noStoreHeaders,
 } from "@/lib/cronAuth";
 import { logger } from "@/lib/logger";
-import { evaluateAlertsForProducts } from "@/services/alertService";
+import {
+  evaluateAlertsForProducts,
+  retryFailedAlertDeliveries,
+} from "@/services/alertService";
 import { runHealthWatch } from "@/services/monitoringService";
 import {
   acquireRefreshFallbackPermit,
@@ -55,6 +58,9 @@ async function handle(request: Request) {
           });
           if (snap.status === "completed" && (snap.updatedProductIds?.length ?? 0) > 0) {
             await evaluateAlertsForProducts(snap.updatedProductIds!, { trigger: "refresh" }).catch(() => {});
+          }
+          if (snap.status === "completed" || snap.status === "no_offers") {
+            await retryFailedAlertDeliveries().catch(() => {});
           }
           logger.info("health-watch fallback refresh-prices finished.", {
             route: "api/internal/health-watch",

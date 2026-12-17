@@ -125,7 +125,7 @@ export function CreateAlertPanel({
               Baja porcentual
             </label>
             <p className="text-[11px] leading-4 text-slate-500">
-              Se calcula frente al máximo real registrado en los últimos 90 días.
+              Se calcula frente al máximo real de los últimos 90 días (descartando precios anómalos).
             </p>
             <div className="grid gap-2 sm:grid-cols-[1fr_auto] lg:grid-cols-1">
               <input
@@ -148,6 +148,22 @@ export function CreateAlertPanel({
                 Avisame si baja %
               </Button>
             </div>
+          </form>
+
+          <form action={createAlertAction} className="space-y-1.5 border-t border-slate-200 pt-3">
+            <HiddenFields productSlug={productSlug} returnTo={returnTo} />
+            <input name="alertType" type="hidden" value="ANY_DROP" />
+            <Button
+              className="w-full border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:border-emerald-300 hover:bg-emerald-50"
+              size="sm"
+              type="submit"
+              variant="secondary"
+            >
+              Avisame ante cualquier baja
+            </Button>
+            <p className="text-[11px] leading-4 text-slate-500">
+              Guarda {formatCurrencyARS(currentPrice)} como referencia y te avisa si baja por debajo.
+            </p>
           </form>
         </>
       )}

@@ -27,6 +27,11 @@ export const createAlertSchema = z
       targetPercentage: z.number().min(1).max(99).finite(),
       returnTo: safeReturnTo.optional(),
     }),
+    z.object({
+      alertType: z.literal("ANY_DROP"),
+      productSlug: slug,
+      returnTo: safeReturnTo.optional(),
+    }),
   ]);
 
 export const alertIdSchema = z.object({

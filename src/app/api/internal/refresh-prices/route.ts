@@ -8,7 +8,10 @@ import {
   type RefreshMode,
   type RefreshTier,
 } from "@/services/priceSnapshotService";
-import { evaluateAlertsForProducts } from "@/services/alertService";
+import {
+  evaluateAlertsForProducts,
+  retryFailedAlertDeliveries,
+} from "@/services/alertService";
 import { compactPriceHistory } from "@/services/priceCompactionService";
 
 export const dynamic = "force-dynamic";
@@ -69,12 +72,24 @@ async function handleRefreshPrices(request: Request) {
         }))
       : { status: "skipped" as const, reason: "no_changed_products" };
 
+  const alertRetries =
+    result.status === "completed" || result.status === "no_offers"
+      ? await retryFailedAlertDeliveries().catch(() => ({
+          status: "error" as const,
+          checked: 0,
+          retried: 0,
+          sent: 0,
+          failed: 0,
+          dead: 0,
+        }))
+      : { status: "skipped" as const };
+
   const compaction =
     !skipCompaction && result.status === "completed"
       ? await compactPriceHistory()
       : { status: "skipped" as const, reason: skipCompaction ? "requested" : `refresh_${result.status}` };
 
-  const body = { ...publicResult, alerts, compaction };
+  const body = { ...publicResult, alerts, alertRetries, compaction };
 
   if (result.status === "database_unavailable") {
     return Response.json(body, { headers: noStoreHeaders, status: 503 });

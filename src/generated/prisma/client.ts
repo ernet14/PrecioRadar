@@ -87,6 +87,11 @@ export type TrackedProduct = Prisma.TrackedProductModel
  */
 export type Alert = Prisma.AlertModel
 /**
+ * Model AlertDelivery
+ * 
+ */
+export type AlertDelivery = Prisma.AlertDeliveryModel
+/**
  * Model Notification
  * 
  */

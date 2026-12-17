@@ -1,6 +1,6 @@
 import type { DateLike } from "@/types/common";
 
-export type AlertType = "TARGET_PRICE" | "PERCENTAGE_DROP";
+export type AlertType = "TARGET_PRICE" | "PERCENTAGE_DROP" | "ANY_DROP";
 
 export type NotificationChannel = "EMAIL" | "INTERNAL";
 
@@ -11,6 +11,7 @@ export type Alert = {
   alertType: AlertType;
   targetPrice?: number | null;
   targetPercentage?: number | null;
+  referencePrice?: number | null;
   notificationChannel: NotificationChannel;
   active: boolean;
   paused: boolean;
