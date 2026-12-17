@@ -47,6 +47,23 @@ function emit(level: LogLevel, message: string, fields: LogFields = {}) {
 
   if (level === "error") {
     console.error(line);
+    if (process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN) {
+      const captured = fields.error instanceof Error ? fields.error : new Error(message);
+      void import("@sentry/nextjs")
+        .then((Sentry) => {
+          Sentry.captureException(captured, {
+            extra: {
+              logMessage: message,
+              ...(fields.route ? { route: fields.route } : {}),
+              ...(fields.userId !== undefined ? { userIdHash: hashUserId(fields.userId) } : {}),
+              ...(fields.metadata ? { metadata: fields.metadata } : {}),
+            },
+          });
+        })
+        .catch(() => {
+          // Sentry opcional: nunca romper el logging estructurado.
+        });
+    }
   } else if (level === "warn") {
     console.warn(line);
   } else {

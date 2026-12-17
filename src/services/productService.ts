@@ -38,6 +38,7 @@ export type ProductDetail = {
   bestOffer: ProviderProduct;
   offers: ProviderProduct[];
   priceHistory: PriceHistoryPoint[];
+  storeHistory?: PriceHistoryPoint[];
   priceHistoryStats: PriceHistoryStats;
   historyStatus?: PriceHistoryLoadStatus;
   recommendation: Recommendation;
@@ -637,30 +638,41 @@ async function getRealSimilarProducts(
 async function getRealPriceHistoryForOfferIds(
   prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
   offerIds: string[],
-): Promise<{ history: PriceHistoryPoint[]; status: PriceHistoryLoadStatus }> {
+  storeByOfferId?: Map<string, { slug: string; name: string }>,
+): Promise<{
+  history: PriceHistoryPoint[];
+  storeHistory: PriceHistoryPoint[];
+  status: PriceHistoryLoadStatus;
+}> {
   if (offerIds.length === 0) {
-    return { history: [], status: "empty" };
+    return { history: [], storeHistory: [], status: "empty" };
   }
 
   try {
     const records = await prisma.priceHistory.findMany({
       where: { offerId: { in: offerIds }, isDemo: false },
-      orderBy: { recordedAt: "asc" },
-      take: 500,
+      orderBy: { recordedAt: "desc" },
+      take: 800,
     });
+    records.reverse();
 
-    const points: PriceHistoryPoint[] = records.map((record) => ({
-      date: record.recordedAt.toISOString().slice(0, 10),
-      recordedAt: record.recordedAt.toISOString(),
-      price: Number(record.price),
-      currency: record.currency as CurrencyCode,
-      source: record.source,
-      isDemo: false,
-    }));
+    const points: PriceHistoryPoint[] = records.map((record) => {
+      const storeMeta = record.offerId ? storeByOfferId?.get(record.offerId) : undefined;
+      return {
+        date: record.recordedAt.toISOString().slice(0, 10),
+        recordedAt: record.recordedAt.toISOString(),
+        price: Number(record.price),
+        currency: record.currency as CurrencyCode,
+        source: record.source,
+        isDemo: false,
+        ...(storeMeta ? { storeSlug: storeMeta.slug, storeName: storeMeta.name } : {}),
+      };
+    });
     const aggregated = aggregateDailyMinPriceHistory(points);
 
     return {
       history: aggregated,
+      storeHistory: points.filter((p) => Boolean(p.storeSlug)),
       status: aggregated.length > 0 ? "ready" : "empty",
     };
   } catch (error) {
@@ -668,7 +680,7 @@ async function getRealPriceHistoryForOfferIds(
       error,
       route: "productService.getRealPriceHistoryForOfferIds",
     });
-    return { history: [], status: "error" };
+    return { history: [], storeHistory: [], status: "error" };
   }
 }
 
@@ -683,6 +695,7 @@ function buildDetailFromOffers({
   normalizedName,
   offers,
   priceHistory,
+  storeHistory,
   similarProducts,
   slug,
 }: {
@@ -696,6 +709,7 @@ function buildDetailFromOffers({
   aiDescription?: string | null;
   offers: ProviderProduct[];
   priceHistory: PriceHistoryPoint[];
+  storeHistory?: PriceHistoryPoint[];
   historyStatus: PriceHistoryLoadStatus;
   similarProducts: ProductSummary[];
 }): ProductDetail {
@@ -723,6 +737,7 @@ function buildDetailFromOffers({
     bestOffer,
     offers: sortedOffers,
     priceHistory,
+    ...(storeHistory && storeHistory.length > 0 ? { storeHistory } : {}),
     priceHistoryStats,
     historyStatus,
     recommendation,
@@ -775,10 +790,14 @@ async function getRealProductDetailFromDatabase(
         dbToProviderProduct({ product, categorySlug, offer, store: offer.store }),
       ),
     );
-    const { history: priceHistory, status: historyStatus } =
+    const storeByOfferId = new Map(
+      liveOffers.map((offer) => [offer.id, { slug: offer.store.slug, name: offer.store.name }]),
+    );
+    const { history: priceHistory, storeHistory, status: historyStatus } =
       await getRealPriceHistoryForOfferIds(
         prisma,
         liveOffers.map((offer) => offer.id),
+        storeByOfferId,
       );
     const similarProducts = await getRealSimilarProducts(
       prisma,
@@ -800,6 +819,7 @@ async function getRealProductDetailFromDatabase(
         aiDescription: product.aiDescription,
         offers,
         priceHistory,
+        storeHistory,
         historyStatus,
         similarProducts,
       }),

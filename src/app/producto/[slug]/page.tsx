@@ -684,6 +684,7 @@ export default async function ProductoPage({
               <PriceHistoryChart
                 currentPrice={product.bestOffer.price}
                 history={product.priceHistory}
+                storeHistory={product.storeHistory}
                 historyStatus={product.historyStatus}
                 initialStats={product.priceHistoryStats}
               />
