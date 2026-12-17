@@ -71,7 +71,7 @@ jobs:
 
   build-e2e:
     name: Build & E2E (Node 22)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: lint-test
 
