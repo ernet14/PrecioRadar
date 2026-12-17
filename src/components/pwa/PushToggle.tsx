@@ -54,7 +54,27 @@ export function PushToggle({ className }: { className?: string }) {
           const subscription = registration
             ? await registration.pushManager.getSubscription()
             : null;
-          setState(subscription ? "subscribed" : "idle");
+          if (subscription) {
+            setState("subscribed");
+            // Si el usuario se suscribió antes de iniciar sesión, re-vincular userId una vez por sesión.
+            try {
+              if (!window.sessionStorage.getItem("pr_push_synced")) {
+                void fetch("/api/push/subscribe", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(subscription.toJSON()),
+                })
+                  .then((res) => {
+                    if (res.ok) window.sessionStorage.setItem("pr_push_synced", "1");
+                  })
+                  .catch(() => {});
+              }
+            } catch {
+              // Ignorar si sessionStorage no está disponible.
+            }
+          } else {
+            setState("idle");
+          }
         } catch {
           setState("idle");
         }

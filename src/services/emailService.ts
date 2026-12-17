@@ -1,6 +1,5 @@
 import { formatCurrencyARS } from "@/lib/utils";
 import { logger } from "@/lib/logger";
-import type { ProductDetail } from "@/services/productService";
 
 const RESEND_EMAIL_ENDPOINT = "https://api.resend.com/emails";
 const ALERT_EMAIL_SUBJECT = "Tu alerta de PrecioRadar se cumplio";
@@ -16,12 +15,23 @@ export type SendEmailResult =
   | { status: "skipped"; reason: string }
   | { status: "failed"; error: string };
 
+export type SendAlertEmailProduct = {
+  name: string;
+  bestOffer: {
+    storeName: string;
+    price: number;
+    productUrl: string;
+  };
+};
+
 export type SendAlertEmailInput = {
   alertId: string;
   conditionLabel: string;
   comparisonUrl: string;
-  product: ProductDetail;
+  product: SendAlertEmailProduct;
   recipientEmail: string | null;
+  /** Ventana (p. ej. YYYY-MM-DD) para no bloquear futuros disparos legítimos tras el cooldown. */
+  idempotencyBucket?: string;
 };
 
 export type SendAlertEmailResult =
@@ -63,7 +73,7 @@ function createEmailHtml({
   comparisonUrl,
   conditionLabel,
   product,
-}: Omit<SendAlertEmailInput, "alertId" | "recipientEmail">) {
+}: Pick<SendAlertEmailInput, "comparisonUrl" | "conditionLabel" | "product">) {
   const offer = product.bestOffer;
   const productName = escapeHtml(product.name);
   const storeName = escapeHtml(offer.storeName);
@@ -109,7 +119,7 @@ function createEmailText({
   comparisonUrl,
   conditionLabel,
   product,
-}: Omit<SendAlertEmailInput, "alertId" | "recipientEmail">) {
+}: Pick<SendAlertEmailInput, "comparisonUrl" | "conditionLabel" | "product">) {
   const offer = product.bestOffer;
 
   return [
@@ -131,6 +141,7 @@ export async function sendAlertFulfilledEmail({
   alertId,
   comparisonUrl,
   conditionLabel,
+  idempotencyBucket,
   product,
   recipientEmail,
 }: SendAlertEmailInput): Promise<SendAlertEmailResult> {
@@ -162,6 +173,7 @@ export async function sendAlertFulfilledEmail({
   }
 
   try {
+    const bucket = idempotencyBucket ?? new Date().toISOString().slice(0, 10);
     const response = await fetch(RESEND_EMAIL_ENDPOINT, {
       body: JSON.stringify({
         from: fromEmail,
@@ -173,9 +185,10 @@ export async function sendAlertFulfilledEmail({
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
-        "Idempotency-Key": `precioradar-alert-${alertId}`,
+        "Idempotency-Key": `precioradar-alert-${alertId}-${bucket}`,
       },
       method: "POST",
+      signal: AbortSignal.timeout(8_000),
     });
 
     const payload: unknown = await response.json().catch(() => null);
@@ -278,6 +291,7 @@ export async function sendSystemEmail({
         ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
       },
       method: "POST",
+      signal: AbortSignal.timeout(8_000),
     });
 
     const payload: unknown = await response.json().catch(() => null);
@@ -332,6 +346,7 @@ export async function sendNewsletterConfirmEmail({
         "Content-Type": "application/json",
       },
       method: "POST",
+      signal: AbortSignal.timeout(8_000),
     });
 
     const payload: unknown = await response.json().catch(() => null);

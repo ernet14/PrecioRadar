@@ -1,4 +1,5 @@
 import { getPrismaClient } from "@/lib/prisma";
+import { getSiteUrl } from "@/lib/seo/site";
 import { formatCurrencyARS } from "@/lib/utils";
 import { logger } from "@/lib/logger";
 import {
@@ -6,7 +7,7 @@ import {
   type SendAlertEmailResult,
 } from "@/services/emailService";
 import { createNotification } from "@/services/notificationService";
-import { sendPushToUser } from "@/services/pushService";
+import { sendPushToUser, type SendPushResult } from "@/services/pushService";
 import {
   getMockProductDetailBySlug,
   getProductDetailBySlug,
@@ -14,7 +15,8 @@ import {
 } from "@/services/productService";
 
 export const FREE_ACTIVE_ALERT_LIMIT = 3;
-const ALERT_NOTIFICATION_COOLDOWN_HOURS = 24;
+export const ALERT_NOTIFICATION_COOLDOWN_HOURS = 24;
+export const ALERT_PERCENTAGE_LOOKBACK_DAYS = 90;
 
 export type CreateAlertInput =
   | {
@@ -80,29 +82,39 @@ export type AlertOverview =
       reason: string;
     };
 
+export type EvaluateAlertsOptions = {
+  now?: Date;
+  trigger?: "cron" | "refresh" | "manual";
+  persistLog?: boolean;
+  sendEmail?: typeof sendAlertFulfilledEmail;
+  sendPush?: typeof sendPushToUser;
+};
+
+export type AlertEvaluationCounts = {
+  createdCount: number;
+  emailFailedCount: number;
+  emailSentCount: number;
+  emailSkippedCount: number;
+  evaluatedCount: number;
+  internalFailedCount: number;
+  pushFailedCount: number;
+  pushSentCount: number;
+  pushSkippedCount: number;
+  skippedCooldownCount: number;
+  skippedUnavailableCount: number;
+};
+
 export type EvaluateAlertsResult =
-  | {
-      status: "evaluated";
-      createdCount: number;
-      emailFailedCount: number;
-      emailSentCount: number;
-      emailSkippedCount: number;
-      evaluatedCount: number;
-    }
+  | ({ status: "evaluated" } & AlertEvaluationCounts)
   | { status: "database_unavailable"; reason: string }
   | { status: "error" };
 
 export type EvaluateAllAlertsResult =
-  | {
+  | ({
       status: "evaluated";
-      createdCount: number;
-      emailFailedCount: number;
-      emailSentCount: number;
-      emailSkippedCount: number;
-      evaluatedCount: number;
       failedUserCount: number;
       userCount: number;
-    }
+    } & AlertEvaluationCounts)
   | { status: "database_unavailable"; reason: string }
   | { status: "error" };
 
@@ -247,35 +259,35 @@ function createUserAlertListItem(
   };
 }
 
-function wasNotifiedRecently(lastNotifiedAt: Date | null) {
+function wasNotifiedRecently(lastNotifiedAt: Date | null, now: Date) {
   if (!lastNotifiedAt) {
     return false;
   }
 
   const cooldownMs = ALERT_NOTIFICATION_COOLDOWN_HOURS * 60 * 60 * 1000;
-  return Date.now() - lastNotifiedAt.getTime() < cooldownMs;
+  return now.getTime() - lastNotifiedAt.getTime() < cooldownMs;
 }
 
-function getPercentageDropFromMax(product: ProductDetail) {
-  const maxPrice = product.priceHistoryStats.maxPrice;
-
-  if (maxPrice <= 0) {
+export function getPercentageDropFromMaxPrice(currentPrice: number, recentMaxPrice: number) {
+  if (recentMaxPrice <= 0 || currentPrice <= 0 || currentPrice >= recentMaxPrice) {
     return 0;
   }
 
-  return ((maxPrice - product.bestOffer.price) / maxPrice) * 100;
+  return ((recentMaxPrice - currentPrice) / recentMaxPrice) * 100;
 }
 
 function getAlertMatchMessage({
   alertType,
   currentPrice,
-  product,
+  productName,
+  recentMaxPrice,
   targetPercentage,
   targetPrice,
 }: {
   alertType: "TARGET_PRICE" | "PERCENTAGE_DROP";
   currentPrice: number;
-  product: ProductDetail;
+  productName: string;
+  recentMaxPrice: number;
   targetPercentage: number | null;
   targetPrice: number | null;
 }) {
@@ -289,9 +301,9 @@ function getAlertMatchMessage({
         targetPrice,
       )}`,
       title: "Alerta de precio cumplida",
-      message: `${product.name} esta en ${formatCurrencyARS(
+      message: `${productName} está en ${formatCurrencyARS(
         currentPrice,
-      )}, por debajo de tu objetivo de ${formatCurrencyARS(targetPrice)}.`,
+      )}, dentro de tu objetivo de ${formatCurrencyARS(targetPrice)}.`,
     };
   }
 
@@ -299,7 +311,7 @@ function getAlertMatchMessage({
     return null;
   }
 
-  const percentageDrop = getPercentageDropFromMax(product);
+  const percentageDrop = getPercentageDropFromMaxPrice(currentPrice, recentMaxPrice);
 
   if (percentageDrop < targetPercentage) {
     return null;
@@ -308,26 +320,20 @@ function getAlertMatchMessage({
   return {
     conditionLabel: `Baja de ${percentageDrop.toFixed(
       1,
-    )}% respecto del maximo reciente`,
+    )}% frente al máximo de ${ALERT_PERCENTAGE_LOOKBACK_DAYS} días (${formatCurrencyARS(
+      recentMaxPrice,
+    )})`,
     title: "Alerta de baja cumplida",
-    message: `${product.name} bajo ${percentageDrop.toFixed(
+    message: `${productName} bajó ${percentageDrop.toFixed(
       1,
-    )}% respecto de su maximo reciente y cumple tu alerta de ${targetPercentage}%.`,
+    )}% desde ${formatCurrencyARS(recentMaxPrice)} (ahora ${formatCurrencyARS(
+      currentPrice,
+    )}) y cumple tu alerta de ${targetPercentage}%.`,
   };
 }
 
-function getAppBaseUrl() {
-  const configuredUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
-
-  if (configuredUrl) {
-    return configuredUrl.replace(/\/$/, "");
-  }
-
-  return "http://localhost:3000";
-}
-
 function getComparisonUrl(productSlug: string) {
-  return `${getAppBaseUrl()}/producto/${productSlug}`;
+  return `${getSiteUrl()}/producto/${productSlug}`;
 }
 
 function trackEmailResult(
@@ -583,7 +589,9 @@ export async function listUserAlerts(
       };
 
       try {
-        const product = await getProductDetailBySlug(alert.product.slug);
+        const product = await getProductDetailBySlug(alert.product.slug, {
+          enableLiveFallback: false,
+        });
         return product ? createUserAlertListItem(alert, product) : fallback;
       } catch (error) {
         logger.error("Unable to resolve alert product detail; using stored data.", {
@@ -595,19 +603,82 @@ export async function listUserAlerts(
   );
 }
 
-export async function evaluateUserAlerts(
-  userId: string,
-): Promise<EvaluateAlertsResult> {
+function emptyEvaluationCounts(): AlertEvaluationCounts {
+  return {
+    createdCount: 0,
+    emailFailedCount: 0,
+    emailSentCount: 0,
+    emailSkippedCount: 0,
+    evaluatedCount: 0,
+    internalFailedCount: 0,
+    pushFailedCount: 0,
+    pushSentCount: 0,
+    pushSkippedCount: 0,
+    skippedCooldownCount: 0,
+    skippedUnavailableCount: 0,
+  };
+}
+
+function trackPushResult(result: SendPushResult, counts: AlertEvaluationCounts) {
+  counts.pushSentCount += result.sent;
+  counts.pushFailedCount += result.failed;
+  if (result.skipped) {
+    counts.pushSkippedCount += 1;
+  }
+}
+
+async function persistAlertEvaluationLog(
+  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  trigger: "cron" | "refresh" | "manual",
+  counts: AlertEvaluationCounts,
+) {
+  const hasFailures =
+    counts.emailFailedCount > 0 ||
+    counts.pushFailedCount > 0 ||
+    counts.internalFailedCount > 0;
+  try {
+    await prisma.systemHealthLog.create({
+      data: {
+        reportType: "alert-evaluation",
+        status: hasFailures ? "warn" : "ok",
+        summary: `Alertas (${trigger}): ${counts.evaluatedCount} evaluadas, ${counts.createdCount} disparadas, email ${counts.emailSentCount} ok/${counts.emailFailedCount} err, push ${counts.pushSentCount} ok/${counts.pushFailedCount} err.`,
+        metrics: { trigger, ...counts } as never,
+        emailSent: counts.emailSentCount > 0,
+      },
+    });
+  } catch (error) {
+    logger.warn("Unable to persist alert-evaluation health log.", { error });
+  }
+}
+
+async function evaluateAlertQuery(
+  where: {
+    userId?: string;
+    productId?: { in: string[] };
+  },
+  opts: EvaluateAlertsOptions = {},
+): Promise<EvaluateAlertsResult & { userIds?: string[] }> {
   const prisma = getPrismaClient();
 
   if (!prisma) {
     return { status: "database_unavailable", reason: missingDatabaseReason };
   }
 
+  const now = opts.now ?? new Date();
+  const trigger = opts.trigger ?? "manual";
+  const sendEmail = opts.sendEmail ?? sendAlertFulfilledEmail;
+  const sendPush = opts.sendPush ?? sendPushToUser;
+  const cooldownMs = ALERT_NOTIFICATION_COOLDOWN_HOURS * 60 * 60 * 1000;
+  const cooldownCutoff = new Date(now.getTime() - cooldownMs);
+  const lookbackSince = new Date(
+    now.getTime() - ALERT_PERCENTAGE_LOOKBACK_DAYS * 24 * 60 * 60 * 1000,
+  );
+  const idempotencyBucket = now.toISOString().slice(0, 10);
+
   try {
     const alerts = await prisma.alert.findMany({
       where: {
-        userId,
+        ...where,
         active: true,
         paused: false,
       },
@@ -615,6 +686,9 @@ export async function evaluateUserAlerts(
         product: {
           select: {
             slug: true,
+            name: true,
+            isDemo: true,
+            deletedAt: true,
           },
         },
         user: {
@@ -628,30 +702,99 @@ export async function evaluateUserAlerts(
       },
     });
 
-    let createdCount = 0;
-    const emailCounts = {
-      failed: 0,
-      sent: 0,
-      skipped: 0,
+    const counts = emptyEvaluationCounts();
+    counts.evaluatedCount = alerts.length;
+    const emailCounts = { failed: 0, sent: 0, skipped: 0 };
+
+    type BestOfferSnapshot = {
+      price: number;
+      productUrl: string;
+      storeName: string;
+    } | null;
+    const bestOfferCache = new Map<string, BestOfferSnapshot>();
+    const recentMaxCache = new Map<string, number>();
+
+    const getBestEligibleOffer = async (productId: string): Promise<BestOfferSnapshot> => {
+      if (bestOfferCache.has(productId)) {
+        return bestOfferCache.get(productId) ?? null;
+      }
+      const row = await prisma.productOffer.findFirst({
+        where: {
+          productId,
+          isDemo: false,
+          available: true,
+          priceVerified: true,
+          currency: "ARS",
+          price: { gt: 0 },
+          consecutiveFailures: 0,
+          lastError: null,
+          matchConfidence: { gte: 95 },
+          store: { isDemo: false, active: true, deletedAt: null },
+        },
+        orderBy: [{ price: "asc" }, { lastCheckedAt: "desc" }],
+        select: {
+          price: true,
+          productUrl: true,
+          store: { select: { name: true } },
+        },
+      });
+      const snapshot = row
+        ? {
+            price: Number(row.price),
+            productUrl: row.productUrl,
+            storeName: row.store.name,
+          }
+        : null;
+      bestOfferCache.set(productId, snapshot);
+      return snapshot;
+    };
+
+    const getRecentMax = async (productId: string): Promise<number> => {
+      if (recentMaxCache.has(productId)) {
+        return recentMaxCache.get(productId) ?? 0;
+      }
+      const agg = await prisma.priceHistory.aggregate({
+        where: {
+          productId,
+          isDemo: false,
+          currency: "ARS",
+          price: { gt: 0 },
+          recordedAt: { gte: lookbackSince, lte: new Date(now.getTime() + 60_000) },
+        },
+        _max: { price: true },
+      });
+      const value = agg._max.price ? Number(agg._max.price) : 0;
+      recentMaxCache.set(productId, value);
+      return value;
     };
 
     for (const alert of alerts) {
-      if (wasNotifiedRecently(alert.lastNotifiedAt)) {
+      if (wasNotifiedRecently(alert.lastNotifiedAt, now)) {
+        counts.skippedCooldownCount += 1;
         continue;
       }
 
-      // Resuelve productos reales (DB) además del demo; antes era mock-only y
-      // las alertas sobre productos reales nunca se evaluaban ni disparaban.
-      const product = await getProductDetailBySlug(alert.product.slug);
-
-      if (!product) {
+      if (alert.product.isDemo || alert.product.deletedAt) {
+        counts.skippedUnavailableCount += 1;
         continue;
       }
+
+      const bestOffer = await getBestEligibleOffer(alert.productId);
+      if (!bestOffer || !(bestOffer.price > 0)) {
+        counts.skippedUnavailableCount += 1;
+        continue;
+      }
+
+      const recentMaxPrice =
+        alert.alertType === "PERCENTAGE_DROP"
+          ? await getRecentMax(alert.productId)
+          : 0;
 
       const notification = getAlertMatchMessage({
         alertType: alert.alertType,
-        currentPrice: product.bestOffer.price,
-        product,
+        currentPrice: bestOffer.price,
+        productName: alert.product.name,
+        recentMaxPrice,
         targetPercentage:
           alert.targetPercentage === null ? null : Number(alert.targetPercentage),
         targetPrice: alert.targetPrice === null ? null : Number(alert.targetPrice),
@@ -661,48 +804,80 @@ export async function evaluateUserAlerts(
         continue;
       }
 
+      // Reserva atómica para impedir avisos duplicados ante corridas concurrentes.
+      const claimed = await prisma.alert.updateMany({
+        where: {
+          id: alert.id,
+          active: true,
+          paused: false,
+          OR: [{ lastNotifiedAt: null }, { lastNotifiedAt: { lt: cooldownCutoff } }],
+        },
+        data: { lastNotifiedAt: now },
+      });
+      if (claimed.count === 0) {
+        counts.skippedCooldownCount += 1;
+        continue;
+      }
+
       const result = await createNotification({
-        userId,
+        userId: alert.userId,
         title: notification.title,
         message: notification.message,
         type: "PRICE_ALERT",
       });
 
       if (result.status !== "created") {
+        counts.internalFailedCount += 1;
+        // Revertir la reserva si falló la notificación interna para reintentar luego.
+        await prisma.alert
+          .updateMany({
+            where: { id: alert.id, lastNotifiedAt: now },
+            data: { lastNotifiedAt: alert.lastNotifiedAt },
+          })
+          .catch(() => {});
         continue;
       }
 
-      const emailResult = await sendAlertFulfilledEmail({
+      const emailResult = await sendEmail({
         alertId: alert.id,
-        comparisonUrl: getComparisonUrl(product.slug),
+        comparisonUrl: getComparisonUrl(alert.product.slug),
         conditionLabel: notification.conditionLabel,
-        product,
+        idempotencyBucket,
+        product: { name: alert.product.name, bestOffer },
         recipientEmail: alert.user.email,
-      });
+      }).catch((error): SendAlertEmailResult => ({
+        status: "failed",
+        error: error instanceof Error ? error.message : "Unknown email error.",
+      }));
       trackEmailResult(emailResult, emailCounts);
 
-      // Web Push complementario (no-op si no hay claves VAPID configuradas).
-      await sendPushToUser(userId, {
+      const pushResult = await sendPush(alert.userId, {
         title: notification.title,
         body: notification.message,
-        url: `/producto/${product.slug}`,
+        url: `/producto/${alert.product.slug}`,
         tag: `alert-${alert.id}`,
-      }).catch(() => {});
+      }).catch((): SendPushResult => ({ sent: 0, failed: 1, removed: 0 }));
+      trackPushResult(pushResult, counts);
 
-      await prisma.alert.update({
-        where: { id: alert.id },
-        data: { lastNotifiedAt: new Date() },
-      });
-      createdCount += 1;
+      counts.createdCount += 1;
+    }
+
+    counts.emailFailedCount = emailCounts.failed;
+    counts.emailSentCount = emailCounts.sent;
+    counts.emailSkippedCount = emailCounts.skipped;
+
+    const shouldLog =
+      opts.persistLog === true ||
+      (opts.persistLog === undefined &&
+        (trigger === "cron" || (trigger === "refresh" && counts.evaluatedCount > 0)));
+    if (shouldLog) {
+      await persistAlertEvaluationLog(prisma, trigger, counts);
     }
 
     return {
       status: "evaluated",
-      createdCount,
-      emailFailedCount: emailCounts.failed,
-      emailSentCount: emailCounts.sent,
-      emailSkippedCount: emailCounts.skipped,
-      evaluatedCount: alerts.length,
+      ...counts,
+      userIds: Array.from(new Set(alerts.map((a) => a.userId))),
     };
   } catch (error) {
     logger.error("Unable to evaluate alerts.", { error });
@@ -710,60 +885,48 @@ export async function evaluateUserAlerts(
   }
 }
 
-export async function evaluateAllUserAlerts(): Promise<EvaluateAllAlertsResult> {
-  const prisma = getPrismaClient();
+export async function evaluateUserAlerts(
+  userId: string,
+  opts: EvaluateAlertsOptions = {},
+): Promise<EvaluateAlertsResult> {
+  const res = await evaluateAlertQuery({ userId }, { trigger: "manual", ...opts });
+  if (res.status !== "evaluated") return res;
+  const { userIds: _ignored, ...rest } = res;
+  void _ignored;
+  return rest;
+}
 
-  if (!prisma) {
-    return { status: "database_unavailable", reason: missingDatabaseReason };
+/**
+ * Evalúa únicamente las alertas activas de los productos cuyo precio/stock cambió
+ * durante un refresh, evitando perder bajas rápidas entre corridas diarias del cron.
+ */
+export async function evaluateAlertsForProducts(
+  productIds: string[],
+  opts: EvaluateAlertsOptions = {},
+): Promise<EvaluateAlertsResult> {
+  const uniqueIds = Array.from(new Set(productIds.filter(Boolean)));
+  if (uniqueIds.length === 0) {
+    return { status: "evaluated", ...emptyEvaluationCounts() };
   }
+  const res = await evaluateAlertQuery(
+    { productId: { in: uniqueIds } },
+    { trigger: "refresh", ...opts },
+  );
+  if (res.status !== "evaluated") return res;
+  const { userIds: _ignored, ...rest } = res;
+  void _ignored;
+  return rest;
+}
 
-  try {
-    const activeAlerts = await prisma.alert.findMany({
-      orderBy: {
-        createdAt: "asc",
-      },
-      select: {
-        userId: true,
-      },
-      where: {
-        active: true,
-        paused: false,
-      },
-    });
-    const userIds = Array.from(
-      new Set(activeAlerts.map((alert) => alert.userId)),
-    );
-    const totals = {
-      createdCount: 0,
-      emailFailedCount: 0,
-      emailSentCount: 0,
-      emailSkippedCount: 0,
-      evaluatedCount: 0,
-      failedUserCount: 0,
-    };
-
-    for (const userId of userIds) {
-      const result = await evaluateUserAlerts(userId);
-
-      if (result.status !== "evaluated") {
-        totals.failedUserCount += 1;
-        continue;
-      }
-
-      totals.createdCount += result.createdCount;
-      totals.emailFailedCount += result.emailFailedCount;
-      totals.emailSentCount += result.emailSentCount;
-      totals.emailSkippedCount += result.emailSkippedCount;
-      totals.evaluatedCount += result.evaluatedCount;
-    }
-
-    return {
-      ...totals,
-      status: "evaluated",
-      userCount: userIds.length,
-    };
-  } catch (error) {
-    logger.error("Unable to evaluate all alerts.", { error });
-    return { status: "error" };
-  }
+export async function evaluateAllUserAlerts(
+  opts: EvaluateAlertsOptions = {},
+): Promise<EvaluateAllAlertsResult> {
+  const res = await evaluateAlertQuery({}, { trigger: "cron", persistLog: true, ...opts });
+  if (res.status !== "evaluated") return res;
+  const { userIds = [], ...rest } = res;
+  return {
+    ...rest,
+    failedUserCount: 0,
+    userCount: userIds.length,
+  };
 }

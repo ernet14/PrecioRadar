@@ -122,6 +122,9 @@ export function CreateAlertPanel({
             >
               Baja porcentual
             </label>
+            <p className="text-[11px] leading-4 text-slate-500">
+              Se calcula frente al máximo real registrado en los últimos 90 días.
+            </p>
             <div className="grid gap-2 sm:grid-cols-[1fr_auto] lg:grid-cols-1">
               <input
                 className="h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-slate-400"

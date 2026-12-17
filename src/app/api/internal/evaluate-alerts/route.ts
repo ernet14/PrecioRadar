@@ -6,6 +6,7 @@ import {
 import { evaluateAllUserAlerts } from "@/services/alertService";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 async function handleEvaluateAlerts(request: Request) {
   const authorization = authorizeCronRequest(request);
