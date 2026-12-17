@@ -48,6 +48,7 @@ const PROVIDER_ERROR_WARN = getNum("MONITOR_PROVIDER_WARN", 10);
 const PROVIDER_ERROR_FAIL = getNum("MONITOR_PROVIDER_FAIL", 25);
 const PROVIDER_403_THRESHOLD = getNum("MONITOR_PROVIDER_403", 5);
 const PRICES_STALE_HOURS = getNum("MONITOR_PRICES_STALE_HOURS", 36);
+const REFRESH_DELAYED_HOURS = getNum("MONITOR_REFRESH_DELAYED_HOURS", 6);
 const HISTORY_STALE_HOURS = getNum("MONITOR_HISTORY_STALE_HOURS", 36);
 const CATALOG_STALL_DAYS = getNum("MONITOR_CATALOG_STALL_DAYS", 3);
 const STARVED_OFFERS_WARN = getNum("MONITOR_STARVED_OFFERS_WARN", 100);
@@ -198,11 +199,11 @@ async function checkProviders(prisma: Prisma): Promise<Issue[]> {
 async function checkCronAndJobs(prisma: Prisma): Promise<Issue[]> {
   const issues: Issue[] = [];
 
-  // Cron de precios fallando 2 veces seguidas.
+  // Cron de precios fallando 2 veces seguidas o completando sin actualizar nada.
   const lastTwo = await prisma.scrapeJob.findMany({
     where: { action: "refreshPrices" },
     orderBy: { startedAt: "desc" },
-    select: { status: true, startedAt: true },
+    select: { status: true, startedAt: true, processed: true, updated: true },
     take: 2,
   });
   if (lastTwo.length === 2 && lastTwo.every((job) => job.status === "error")) {
@@ -212,6 +213,17 @@ async function checkCronAndJobs(prisma: Prisma): Promise<Issue[]> {
       severity: "critical",
       title: "El cron de precios falló 2 veces seguidas",
       detail: "Las dos últimas corridas de refreshPrices terminaron en error.",
+    });
+  } else if (
+    lastTwo.length === 2 &&
+    lastTwo.every((job) => job.status === "completed" && (job.processed ?? 0) > 0 && (job.updated ?? 0) === 0)
+  ) {
+    issues.push({
+      key: "refresh_no_progress",
+      area: "cron",
+      severity: "fail",
+      title: "El cron de precios no está actualizando ofertas",
+      detail: `Las últimas 2 corridas procesaron ${lastTwo.map((j) => j.processed ?? 0).join(" y ")} ofertas con 0 actualizaciones.`,
     });
   }
 
@@ -256,6 +268,14 @@ async function checkCronAndJobs(prisma: Prisma): Promise<Issue[]> {
         severity: "fail",
         title: "Precios desactualizados",
         detail: `Última actualización exitosa hace ${Math.round(ageHours)} h (umbral ${PRICES_STALE_HOURS} h).`,
+      });
+    } else if (ageHours > REFRESH_DELAYED_HOURS) {
+      issues.push({
+        key: "refresh_delayed",
+        area: "cron",
+        severity: "warn",
+        title: "Actualización horaria de precios demorada",
+        detail: `Última corrida exitosa de refreshPrices hace ${Math.round(ageHours)} h (umbral ${REFRESH_DELAYED_HOURS} h).`,
       });
     }
   }
@@ -739,7 +759,7 @@ function buildDailyEmail(args: {
   const html = `
   <div style="font-family: Arial, sans-serif; color:#0f172a; line-height:1.5; max-width:640px;">
     <h1 style="font-size:20px; margin:0 0 4px;">PrecioRadar · Reporte diario</h1>
-    <p style="margin:0 0 4px; color:#64748b;">${esc(new Date().toLocaleString("es-AR"))}</p>
+    <p style="margin:0 0 4px; color:#64748b;">${esc(new Date().toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires" }))} (ART)</p>
     <p style="margin:0 0 16px;"><a href="${monitorUrl}" style="color:#4f46e5; font-weight:600;">Ver el monitor del bot online →</a></p>
 
     <h2 style="font-size:15px; margin:16px 0 8px;">Resumen general</h2>
@@ -883,7 +903,13 @@ function buildRecommendations(issues: Issue[]): string[] {
         break;
       case "prices_stale":
       case "prices_never_updated":
-        recs.add("Confirmar que el cron de precios esté corriendo en Vercel.");
+        recs.add("Confirmar que el cron de precios esté corriendo en GitHub Actions / cron-job.org / Vercel.");
+        break;
+      case "refresh_delayed":
+        recs.add("Revisar GitHub Actions (Scheduled Automation): si el schedule horario se retrasa, habilitar respaldo en cron-job.org con &maxMs=22000.");
+        break;
+      case "refresh_no_progress":
+        recs.add("Revisar ProviderLog: refresh-prices corre pero no logra actualizar ofertas (posible bloqueo masivo o error de red).");
         break;
       case "scrapejob_stuck":
         recs.add("Revisar el ScrapeJob trabado; puede haber timeout de provider o DB.");

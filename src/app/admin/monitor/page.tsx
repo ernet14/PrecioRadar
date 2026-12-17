@@ -27,8 +27,18 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const timeFormatter = new Intl.DateTimeFormat("es-AR", {
+  timeZone: "America/Argentina/Buenos_Aires",
   day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
 });
+
+const shortArtFormatter = new Intl.DateTimeFormat("es-AR", {
+  timeZone: "America/Argentina/Buenos_Aires",
+  day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+});
+
+function fmtShort(date: Date | null) {
+  return date ? `${shortArtFormatter.format(date)} ART` : "—";
+}
 
 function fmt(date: Date | null) {
   return date ? timeFormatter.format(date) : "—";
@@ -39,13 +49,20 @@ function fmtDuration(ms: number | null) {
   return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
 
-function StatTile({ label, value, tone = "neutral" }: { label: string; value: string; tone?: "neutral" | "good" | "warn" }) {
+function StatTile({ label, value, tone = "neutral", hint }: { label: string; value: string; tone?: "neutral" | "good" | "warn" | "bad"; hint?: string }) {
   const toneClass =
-    tone === "good" ? "text-emerald-700" : tone === "warn" ? "text-amber-700" : "text-slate-950";
+    tone === "good"
+      ? "text-emerald-700"
+      : tone === "bad"
+        ? "text-rose-700"
+        : tone === "warn"
+          ? "text-amber-700"
+          : "text-slate-950";
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4">
       <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
       <p className={`mt-2 text-2xl font-bold tracking-tight ${toneClass}`}>{value}</p>
+      {hint ? <p className="mt-1 text-[11px] text-slate-500">{hint}</p> : null}
     </div>
   );
 }
@@ -568,6 +585,176 @@ function fmtBytes(bytes: number | null) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+const OVERALL_TONE: Record<EngineTelemetry["overallStatus"], { label: string; cls: string }> = {
+  ok: { label: "Operativo", cls: "border-emerald-200 bg-emerald-50 text-emerald-800" },
+  degraded: { label: "Degradado", cls: "border-amber-200 bg-amber-50 text-amber-800" },
+  stopped: { label: "Detenido / sin avance", cls: "border-rose-300 bg-rose-100 text-rose-900" },
+};
+
+const AUTO_HEALTH_TONE: Record<string, string> = {
+  ok: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  warn: "border-amber-200 bg-amber-50 text-amber-800",
+  fail: "border-rose-300 bg-rose-100 text-rose-900",
+  unknown: "border-slate-200 bg-slate-100 text-slate-600",
+};
+
+function AutomationsOverviewSection({ telemetry }: { telemetry: EngineTelemetry }) {
+  const badge = OVERALL_TONE[telemetry.overallStatus];
+  const { alertsTelemetry, pushTelemetry, emailTelemetry, dueByTier } = telemetry;
+  const nextRefresh = telemetry.automations.find((a) => a.id === "refresh-prices")?.nextRunAt ?? null;
+  const emailReady = emailTelemetry.resendConfigured && emailTelemetry.fromConfigured;
+
+  return (
+    <Card className="border-slate-200 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-semibold text-slate-950">
+            Automatizaciones, alertas y canales de aviso
+          </h2>
+          <p className="mt-1 text-xs text-slate-500">
+            Horarios en hora argentina (ART). Detecta automáticamente procesos detenidos o sin avance real.
+          </p>
+        </div>
+        <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${badge.cls}`}>
+          Estado general: {badge.label}
+        </span>
+      </div>
+
+      {telemetry.automationAlerts.length > 0 ? (
+        <div
+          role="alert"
+          className="mt-4 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+        >
+          <p className="font-semibold">Alertas detectadas ({telemetry.automationAlerts.length}):</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+            {telemetry.automationAlerts.map((msg) => (
+              <li key={msg}>{msg}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <StatTile
+          label="Última actualización exitosa"
+          value={fmtShort(telemetry.refreshLastSuccessAt)}
+          hint={`Última captura: ${fmtShort(telemetry.lastCaptureAt)}`}
+          tone={telemetry.refreshLastSuccessAt ? "good" : "bad"}
+        />
+        <StatTile
+          label="Próxima ejecución prevista"
+          value={fmtShort(nextRefresh)}
+          hint="refresh-prices (GitHub Actions :23 UTC)"
+        />
+        <StatTile
+          label="Productos actualizados (24h)"
+          value={telemetry.distinctProductsUpdated24h.toLocaleString("es-AR")}
+          hint={`${telemetry.offersUpdated24h.toLocaleString("es-AR")} ofertas · ${telemetry.captures24h.toLocaleString("es-AR")} capturas`}
+          tone={telemetry.distinctProductsUpdated24h > 0 ? "good" : "warn"}
+        />
+        <StatTile
+          label="Ofertas pendientes / atrasadas"
+          value={dueByTier.totalDue.toLocaleString("es-AR")}
+          hint={`+7d: ${dueByTier.starved7d.toLocaleString("es-AR")} · 72h: ${dueByTier.longtail.toLocaleString("es-AR")} · rec: ${dueByTier.recovery} · seg: ${dueByTier.watchedDue}`}
+          tone={dueByTier.starved7d >= 100 ? "warn" : "good"}
+        />
+        <StatTile
+          label="Alertas (24h)"
+          value={`${alertsTelemetry.evaluated24h} / ${alertsTelemetry.triggered24h} / ${alertsTelemetry.notifications24h}`}
+          hint={`eval / disp / internas · ${alertsTelemetry.active} act, ${alertsTelemetry.paused} paus, ${alertsTelemetry.trackedTotal} seg.`}
+          tone={alertsTelemetry.triggered24h > 0 ? "good" : "neutral"}
+        />
+        <StatTile
+          label="Correos Resend (24h)"
+          value={`${alertsTelemetry.emailSent24h} ok · ${alertsTelemetry.emailFailed24h} err`}
+          hint={emailReady ? `Configurado · ${alertsTelemetry.emailSkipped24h} omit.` : "Falta RESEND_API_KEY o FROM"}
+          tone={alertsTelemetry.emailFailed24h > 0 || !emailReady ? "warn" : "good"}
+        />
+        <StatTile
+          label="Notificaciones Push"
+          value={pushTelemetry.configured ? `${pushTelemetry.subscriptionsLinked} activas` : "Sin VAPID"}
+          hint={`24h: ${alertsTelemetry.pushSent24h} ok · ${alertsTelemetry.pushFailed24h} err · total ${pushTelemetry.subscriptionsTotal}`}
+          tone={!pushTelemetry.configured || alertsTelemetry.pushFailed24h > 0 ? "warn" : "good"}
+        />
+        <StatTile
+          label="Tiendas con problemas"
+          value={`${telemetry.storesWithErrors24h.length + telemetry.blockedStoresCount}`}
+          hint={`${telemetry.storesWithErrors24h.length} con errores 24h · ${telemetry.blockedStoresCount} bloqueadas`}
+          tone={telemetry.blockedStoresCount > 0 ? "bad" : telemetry.storesWithErrors24h.length > 0 ? "warn" : "good"}
+        />
+      </div>
+
+      <div className="mt-4 overflow-x-auto">
+        <table className="min-w-[780px] w-full border-separate border-spacing-0 text-left text-xs">
+          <thead>
+            <tr className="text-slate-500">
+              <th className="border-b border-slate-200 px-3 py-2 font-semibold">Tarea</th>
+              <th className="border-b border-slate-200 px-3 py-2 font-semibold">Plataforma</th>
+              <th className="border-b border-slate-200 px-3 py-2 font-semibold">Frecuencia</th>
+              <th className="border-b border-slate-200 px-3 py-2 font-semibold">Última ejecución</th>
+              <th className="border-b border-slate-200 px-3 py-2 font-semibold">Resultado real</th>
+              <th className="border-b border-slate-200 px-3 py-2 font-semibold">Próxima prevista</th>
+              <th className="border-b border-slate-200 px-3 py-2 font-semibold">Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {telemetry.automations.map((row) => (
+              <tr className="odd:bg-white even:bg-slate-50/70" key={row.id}>
+                <td className="border-b border-slate-100 px-3 py-2 font-semibold text-slate-900">{row.label}</td>
+                <td className="border-b border-slate-100 px-3 py-2 text-slate-600">{row.scheduler}</td>
+                <td className="border-b border-slate-100 px-3 py-2 text-slate-600">{row.cadence}</td>
+                <td className="border-b border-slate-100 px-3 py-2 font-mono text-slate-600">{fmtShort(row.lastRunAt)}</td>
+                <td className="border-b border-slate-100 px-3 py-2 text-slate-700">{row.lastSummary}</td>
+                <td className="border-b border-slate-100 px-3 py-2 font-mono text-slate-600">{fmtShort(row.nextRunAt)}</td>
+                <td className="border-b border-slate-100 px-3 py-2">
+                  <span className={`rounded-full border px-2 py-0.5 font-semibold ${AUTO_HEALTH_TONE[row.health]}`}>
+                    {row.health}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {(telemetry.storesWithErrors24h.length > 0 || telemetry.blockedStores.length > 0) ? (
+        <div className="mt-4 grid gap-3 md:grid-cols-2 text-xs">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+            <h3 className="font-semibold text-slate-800">Proveedores con errores / outliers (24h)</h3>
+            {telemetry.storesWithErrors24h.length > 0 ? (
+              <ul className="mt-1.5 space-y-1 text-slate-600">
+                {telemetry.storesWithErrors24h.map((s) => (
+                  <li className="flex justify-between gap-2" key={s.provider}>
+                    <span className="font-mono">{s.provider}</span>
+                    <span className="font-mono font-semibold text-amber-800">{s.errors}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-slate-500">Ninguno.</p>
+            )}
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+            <h3 className="font-semibold text-slate-800">Tiendas bloqueadas temporalmente</h3>
+            {telemetry.blockedStores.length > 0 ? (
+              <ul className="mt-1.5 space-y-1 text-slate-600">
+                {telemetry.blockedStores.map((s) => (
+                  <li className="flex justify-between gap-2" key={s.slug}>
+                    <span className="truncate font-mono">{s.slug}</span>
+                    <span className="font-mono text-rose-700">hasta {fmtShort(s.blockedUntil)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-slate-500">Ninguna tienda bloqueada.</p>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </Card>
+  );
+}
+
 function EngineTelemetrySection({ telemetry }: { telemetry: EngineTelemetry }) {
   const { distribution, storeRegistry, learning, discoveryQueue } = telemetry;
   const totalQueued =
@@ -791,7 +978,12 @@ export default async function MonitorPage() {
           />
         </section>
 
-        {telemetry ? <EngineTelemetrySection telemetry={telemetry} /> : null}
+        {telemetry ? (
+          <>
+            <AutomationsOverviewSection telemetry={telemetry} />
+            <EngineTelemetrySection telemetry={telemetry} />
+          </>
+        ) : null}
 
         <section className="grid gap-4 lg:grid-cols-2">
           <Card className="border-rose-200 p-5">
