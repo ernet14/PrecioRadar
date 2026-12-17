@@ -112,6 +112,7 @@ export const DENSIFY_GROUPS: DensifyGroup[] = [
     queries: [
       "Placa de video RTX",
       "Placa de video RTX 4060",
+      "RTX 5070 Ventus 2X OC",
       "Placa de video Radeon",
       "Procesador Ryzen 5",
       "Procesador Ryzen 7",

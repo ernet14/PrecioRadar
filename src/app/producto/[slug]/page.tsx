@@ -82,10 +82,11 @@ export async function generateMetadata({
     return { title: "Producto no encontrado" };
   }
 
+  const storeCount = new Set(product.offers.filter(o => o.available).map(o => o.storeSlug)).size;
   const title = `${product.name} - Mejor precio en Argentina`;
   const description =
     product.aiDescription?.trim() ||
-    `Compará el precio de ${product.name} en ${product.offers.length} tienda${product.offers.length === 1 ? "" : "s"}. Mejor precio: ${new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(product.bestOffer.price)} en ${product.bestOffer.storeName}. Historial y alertas de precio gratis.`;
+    `Compará el precio de ${product.name} en ${storeCount} tienda${storeCount === 1 ? "" : "s"}. Mejor precio: ${new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(product.bestOffer.price)} en ${product.bestOffer.storeName}. Historial y alertas de precio gratis.`;
   const canonicalUrl = getAbsoluteUrl(`/producto/${slug}`);
 
   return {
@@ -459,6 +460,7 @@ export default async function ProductoPage({
   const trackingStatus = getQueryValue(queryParams.tracking);
   const reviewStatus = getQueryValue(queryParams.review);
 
+  const storeCount = new Set(product.offers.filter(o => o.available).map(o => o.storeSlug)).size;
   const jsonLd = buildProductJsonLd(product, { summary: reviewSummary, reviews });
 
   return (
@@ -503,7 +505,7 @@ export default async function ProductoPage({
                 Ofertas disponibles
               </p>
               <p className="mt-1 text-lg font-semibold text-slate-950">
-                {product.offers.length} tienda{product.offers.length === 1 ? "" : "s"}
+                {storeCount} tienda{storeCount === 1 ? "" : "s"}
               </p>
             </div>
           </Card>

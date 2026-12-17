@@ -399,7 +399,7 @@ function extractMercadoLibreItemId(url: string) {
 }
 
 function isAvailable(rawProduct: MercadoLibreRawProduct) {
-  if (rawProduct.status === "closed" || rawProduct.status === "inactive") {
+  if (rawProduct.status === "closed" || rawProduct.status === "inactive" || rawProduct.status === "paused") {
     return false;
   }
 
@@ -407,7 +407,7 @@ function isAvailable(rawProduct: MercadoLibreRawProduct) {
     return rawProduct.available_quantity > 0;
   }
 
-  return true;
+  return rawProduct.status === "active";
 }
 
 function toProviderPrice(product: ProviderProduct): ProviderPrice {
@@ -576,7 +576,7 @@ export const mercadoLibreProvider: StoreProvider = {
       typeof rawProduct.id !== "string" ||
       typeof rawProduct.title !== "string" ||
       typeof rawProduct.price !== "number" ||
-      !Number.isFinite(rawProduct.price) ||
+      !Number.isFinite(rawProduct.price) || rawProduct.price <= 0 || rawProduct.currency_id !== "ARS" ||
       typeof rawProduct.permalink !== "string"
     ) {
       throw new TypeError(
@@ -605,7 +605,7 @@ export const mercadoLibreProvider: StoreProvider = {
         typeof rawProduct.thumbnail === "string" ? rawProduct.thumbnail : null,
       productUrl: rawProduct.permalink,
       price: rawProduct.price,
-      currency: rawProduct.currency_id === "ARS" ? "ARS" : "ARS",
+      currency: "ARS",
       condition: normalizeCondition(rawProduct.condition),
       available: isAvailable(rawProduct),
       isDemo: false,

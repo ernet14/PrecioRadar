@@ -1,3 +1,4 @@
+import { merchantPage } from "@/lib/webStores";
 import type { InputType } from "@/types";
 
 const allowedSearchHosts = [
@@ -108,6 +109,7 @@ export function isAllowedOutboundUrl(input: string) {
   if (!parsedUrl) return false;
 
   return (
+    (merchantPage(input) !== null && !parsedUrl.search && !parsedUrl.hash) ||
     isAllowedHost(parsedUrl.hostname, allowedSearchHosts) ||
     isAllowedHost(parsedUrl.hostname, allowedAffiliateHosts)
   );

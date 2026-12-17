@@ -1,3 +1,4 @@
+import { webProviders } from "./webProviders";
 import { mercadoLibreProvider } from "@/providers/stores/mercadoLibreProvider";
 import { vtexProviders } from "@/providers/stores/vtexStores";
 import type { StoreProvider } from "@/providers/stores/types";
@@ -24,7 +25,7 @@ export {
 
 // Todos los providers con datos reales (MercadoLibre + VTEX) y el índice por
 // store slug que usa el cron de refresh-prices para rutear cada oferta.
-export const realProviders: StoreProvider[] = [mercadoLibreProvider, ...vtexProviders];
+export const realProviders: StoreProvider[] = [mercadoLibreProvider, ...vtexProviders, ...webProviders];
 export const providerByStoreSlug = new Map(
   realProviders.map((provider) => [provider.name, provider]),
 );

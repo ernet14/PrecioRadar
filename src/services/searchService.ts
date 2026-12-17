@@ -1,9 +1,13 @@
+import { comparisonTerms, linkTerms, publicTerms } from "@/lib/searchTerms";
+import { parseHttpUrl } from "@/lib/utils/input";
+import { readMerchant } from "@/providers/stores/webProviders";
+import { discoverWeb, recentOffers } from "@/services/webDiscoveryService";
 import {
   mercadoLibreProvider,
   mockProvider,
   vtexProviders,
 } from "@/providers/stores";
-import { persistSearchResults } from "@/services/priceSnapshotService";
+import { markSoldOut, persistSearchResults } from "@/services/priceSnapshotService";
 import type { ProviderProduct } from "@/providers/stores";
 import {
   detectInputType,
@@ -113,6 +117,8 @@ function getModelTokens(normalizedText: string) {
     const currentToken = tokens[index];
     const nextToken = tokens[index + 1];
 
+    // La memoria no es parte de la palabra anterior ("OC 12GB" / "12 GB MSI").
+    if (/^\d+(?:gb|tb|mb|g|x)$/i.test(nextToken) || /^(gb|tb|mb)$/i.test(tokens[index + 2] ?? "")) continue;
     if (/^[a-z]+$/i.test(currentToken) && /^\d+[a-z0-9]*$/i.test(nextToken)) {
       modelTokens.add(`${currentToken}${nextToken}`);
     }
@@ -227,31 +233,6 @@ function getRelatedModelMatchScore(
   return queryGalaxyModel.charAt(0) === productGalaxyModel.charAt(0) ? 30 : 0;
 }
 
-function getMercadoLibreSearchHint(url: string) {
-  const parsedUrl = parseUrl(url);
-
-  if (!parsedUrl) {
-    return "";
-  }
-
-  const queryHint =
-    parsedUrl.searchParams.get("q") ??
-    parsedUrl.searchParams.get("search") ??
-    "";
-  const pathHint = parsedUrl.pathname
-    .split("/")
-    .join(" ")
-    .replace(/[_-]+/g, " ");
-  const ignoredTokens = new Set(["ar", "com", "item", "jm", "la", "mla", "p"]);
-
-  return normalizeProductName(`${queryHint} ${pathHint}`)
-    .split(" ")
-    .filter((token) => token && !ignoredTokens.has(token))
-    .filter((token) => !/^mla\d+$/i.test(token))
-    .filter((token) => !/^\d+$/.test(token))
-    .join(" ");
-}
-
 function getStoreFromProviderProduct(product: ProviderProduct): Store {
   const parsedUrl = parseUrl(product.productUrl);
 
@@ -322,8 +303,8 @@ function providerProductToSearchResultItem(
   // Slug canónico (marca + SKU) para que la tarjeta enlace al mismo detalle que
   // persiste el cron, fusionando las ofertas de varias tiendas.
   const productSlug =
-    getCanonicalProductKey({ name: product.name, brand: product.brand, ean: product.ean }) ??
     product.slug ??
+    getCanonicalProductKey({ name: product.name, brand: product.brand, ean: product.ean }) ??
     slugify(product.name);
   const productId = `product-${productSlug}`;
   const offers: ProductOffer[] = sortedProducts.map(({ product: offerProduct }) => {
@@ -419,6 +400,19 @@ function scoreProduct(
   const queryTokens = getQueryTokens(normalizedQuery);
   const normalizedName = normalizeProductName(product.name);
 
+  if (/\b(rtx|gtx|rx)\s?\d{4}/.test(normalizedQuery) &&
+    !/\b(notebook|laptop|pc|computadora)\b/.test(normalizedQuery) &&
+    /\b(notebook|laptop|pc gamer|computadora)\b/.test(normalizedName)) return null;
+
+  const wanted = normalizedQuery.match(/\b(rtx|gtx|rx)\s?(\d{4})(?:\s?(ti|super|xtx|xt))?\b/);
+  if (wanted) {
+    const found = normalizedName.match(/\b(rtx|gtx|rx)\s?(\d{4})(?:\s?(ti|super|xtx|xt))?\b/);
+    if (!found || wanted[1] !== found[1] || wanted[2] !== found[2] || wanted[3] !== found[3]) return null;
+    for (const variant of ["2x", "3x", "oc", "ventus", "shadow", "prime"]) {
+      if (queryTokens.includes(variant) && !normalizedName.split(" ").includes(variant)) return null;
+    }
+  }
+
   if (isAccessoryProduct(normalizedName) && !queryWantsAccessory(queryTokens)) {
     return null;
   }
@@ -427,7 +421,7 @@ function scoreProduct(
   const productModelText = normalizeProductName(
     `${product.name} ${product.title} ${product.model ?? ""}`,
   );
-  const searchableText = `${product.normalizedName} ${normalizedName} ${normalizedTitle}`;
+  const searchableText = `${product.normalizedName} ${normalizedName} ${normalizedTitle}`.replace(/\b(\d+)\s+(gb|tb)\b/g, "$1$2");
   const productWords = getQueryTokens(searchableText);
   const negatedTokens = getNegatedTokens(productWords);
   const matchedTokens = queryTokens.filter(
@@ -542,7 +536,7 @@ function isRelevantSimilarMatch({
 }
 
 function splitMatches(products: ProviderProduct[], query: string) {
-  const normalizedQuery = normalizeProductName(query);
+  const normalizedQuery = normalizeProductName(query).replace(/\b(\d+)\s+(gb|tb)\b/g, "$1$2").replace(/\b(rtx|gtx|rx)(\d{4})/g, "$1 $2");
   const scoredProducts = products
     .map((product) => scoreProduct(product, normalizedQuery))
     .filter((product): product is ScoredProviderProduct => Boolean(product))
@@ -556,12 +550,12 @@ function splitMatches(products: ProviderProduct[], query: string) {
     // Agrupamos por clave canónica (marca + SKU) para fusionar el MISMO
     // producto entre tiendas; si no hay SKU confiable caemos al nombre
     // normalizado (comportamiento previo, sin agrupar cross-store).
-    const key =
+    const key = scoredProduct.product.slug ??
       getCanonicalProductKey({
         name: scoredProduct.product.name,
         brand: scoredProduct.product.brand,
         ean: scoredProduct.product.ean,
-      }) ?? scoredProduct.product.normalizedName;
+      }) ?? slugify(scoredProduct.product.name);
     const currentGroup = productGroups.get(key) ?? [];
     currentGroup.push(scoredProduct);
     productGroups.set(key, currentGroup);
@@ -596,167 +590,101 @@ function splitMatches(products: ProviderProduct[], query: string) {
   };
 }
 
-async function searchText(query: string, searchedAt: Date) {
-  // Consultamos todos los proveedores reales en paralelo. Las tiendas VTEX
-  // (Frávega, Cetrogar, Naldo, OnCity, Easy, Coppel, Carrefour, Jumbo) sí
-  // devuelven precios; el search de MercadoLibre está apagado por permisos
-  // (gate MERCADOLIBRE_SEARCH_ENABLED, default off → devuelve []; ver
-  // docs/mercadolibre-permiso-busqueda.md) y se suma solo si se reactiva.
-  // Cada provider captura sus errores y devuelve [], así que Promise.all nunca
-  // descarta resultados por culpa de una tienda caída o lenta.
-  const providerResults = await Promise.all([
-    mercadoLibreProvider.searchProducts(query),
-    ...vtexProviders.map((provider) => provider.searchProducts(query)),
+function offerKey(product: ProviderProduct) {
+  return product.storeSlug + ":" + product.externalId;
+}
+
+async function searchText(
+  query: string,
+  searchedAt: Date,
+  origin?: { input: string; type: InputType; item: ProviderProduct | null },
+): Promise<SearchResult> {
+  const seed = origin?.item;
+  const [providers, web, catalog] = await Promise.all([
+    Promise.all([mercadoLibreProvider, ...vtexProviders].map(provider =>
+      provider.searchProducts(query).catch(() => []))),
+    discoverWeb(query, seed ?? undefined),
+    recentOffers(query, searchedAt),
   ]);
-  const realProducts = providerResults.flat();
-  const realMatches = splitMatches(realProducts, query);
-  const realTotal =
-    realMatches.exactMatches.length + realMatches.similarMatches.length;
-
-  if (realTotal > 0) {
-    // Tracking demand-driven: persistimos fire-and-forget los productos que
-    // efectivamente matchearon, para que el cron acumule su historial real.
-    const matchedNames = new Set(
-      [...realMatches.exactMatches, ...realMatches.similarMatches].map(
-        (item) => item.product.normalizedName,
-      ),
-    );
-    void persistSearchResults(
-      realProducts.filter((product) => matchedNames.has(product.normalizedName)),
-    );
-
-    const storeNames = Array.from(
-      new Set(realProducts.map((product) => product.storeName)),
-    );
-    const storesLabel =
-      storeNames.length > 1
-        ? `${storeNames.slice(0, -1).join(", ")} y ${storeNames.at(-1)}`
-        : storeNames[0];
-    return createBaseResult({
-      query,
-      detectedType: "text",
-      ...realMatches,
-      status: "ready",
-      message: `Resultados reales obtenidos desde ${storesLabel}.`,
-      usedDemoFallback: false,
-      searchedAt,
-    });
+  // Una respuesta actual, incluso sin stock, reemplaza a la captura previa.
+  const fresh = new Map<string, ProviderProduct>();
+  for (const product of [...providers.flat(), ...web.products, ...(seed ? [seed] : [])]) {
+    if (!product.isDemo && product.externalId) fresh.set(offerKey(product), product);
   }
-
-  const products = await mockProvider.searchProducts(query);
+  const combined = new Map(catalog.map(item => [offerKey(item), item]));
+  for (const [key, item] of fresh) combined.set(key, item);
+  await markSoldOut([...fresh.values()].filter(item => !item.available &&
+    (seed === item || catalog.some(stored => offerKey(stored) === offerKey(item)))));
+  const products = [...combined.values()].filter(p => p.available && p.price > 0 &&
+    p.currency === "ARS" && p.condition !== "USED" && p.condition !== "REFURBISHED");
   const matches = splitMatches(products, query);
-  const total = matches.exactMatches.length + matches.similarMatches.length;
-
-  return createBaseResult({
-    query,
-    detectedType: "text",
-    ...matches,
-    status: "ready",
-    message:
-      total === 0
-        ? "No encontramos resultados demo para esta busqueda."
-        : "Resultados demo generados con mockProvider.",
-    usedDemoFallback: true,
-    searchedAt,
-  });
-}
-
-async function searchGenericUrl(query: string, searchedAt: Date) {
-  const mockProduct = await mockProvider.getProductByUrl(query);
-
-  if (mockProduct) {
-    const matches = splitMatches([mockProduct], mockProduct.name);
-
-    return createBaseResult({
-      query,
-      detectedType: "url",
-      ...matches,
-      status: "ready",
-      message: "URL encontrada en los datos demo.",
-      usedDemoFallback: true,
-      searchedAt,
-    });
-  }
-
-  return createBaseResult({
-    query,
-    detectedType: "url",
-    status: "unsupported_url",
-    message:
-      "Por ahora solo preparamos URLs de MercadoLibre y URLs demo conocidas.",
-    usedDemoFallback: true,
-    searchedAt,
-  });
-}
-
-async function searchMercadoLibreUrl(query: string, searchedAt: Date) {
-  const mercadoLibreProduct = await mercadoLibreProvider.getProductByUrl(query);
-
-  if (mercadoLibreProduct) {
-    const matches = splitMatches([mercadoLibreProduct], mercadoLibreProduct.name);
-
-    return createBaseResult({
-      query,
-      detectedType: "mercadolibre_url",
-      ...matches,
-      status: "ready",
-      message: "Producto resuelto desde MercadoLibreProvider.",
-      usedDemoFallback: false,
-      searchedAt,
-    });
-  }
-
-  const mockProduct = await mockProvider.getProductByUrl(query);
-
-  if (mockProduct) {
-    const matches = splitMatches([mockProduct], mockProduct.name);
-
-    return createBaseResult({
-      query,
-      detectedType: "mercadolibre_url",
-      ...matches,
-      status: "ready",
-      message: "URL MercadoLibre demo encontrada en mockProvider.",
-      usedDemoFallback: true,
-      searchedAt,
-    });
-  }
-
-  const fallbackQuery = getMercadoLibreSearchHint(query);
-
-  if (fallbackQuery) {
-    const providerResults = await Promise.all(
-      vtexProviders.map((provider) => provider.searchProducts(fallbackQuery)),
-    );
-    const fallbackProducts = providerResults.flat();
-    const matches = splitMatches(fallbackProducts, fallbackQuery);
-
-    if (matches.exactMatches.length + matches.similarMatches.length > 0) {
-      return createBaseResult({
-        query,
-        detectedType: "mercadolibre_url",
-        ...matches,
-        status: "ready",
-        message:
-          "No resolvimos el link de MercadoLibre; te mostramos productos equivalentes en otras tiendas.",
-        usedDemoFallback: false,
-        searchedAt,
-      });
+  const groups = [...matches.exactMatches, ...matches.similarMatches];
+  const visible = [...matches.exactMatches.slice(0, 8), ...matches.similarMatches.slice(0, 4)];
+  const storeNames = new Set<string>();
+  const primary: ProviderProduct[] = [];
+  const additional: ProviderProduct[] = [];
+  for (const group of visible) {
+    let first = true;
+    for (const offer of group.product.offers) {
+      if (!offer.store) continue;
+      storeNames.add(offer.store.name);
+      const product = fresh.get(offer.store.slug + ":" + offer.externalId);
+      if (product) {
+        (first ? primary : additional).push(product);
+        first = false;
+      }
     }
   }
+  const base = {
+    detectedType: origin?.type ?? "text",
+    query: origin?.input ?? query, searchedAt, usedDemoFallback: false,
+  } as const;
+  if (groups.length) {
+    // Cada ficha visible recibe al menos una oferta antes de completar el cupo.
+    await persistSearchResults([...primary, ...additional]);
+    const note = origin && !seed ? "No se pudo verificar la publicación original. " : "";
+    const reused = products.some(p => !fresh.has(offerKey(p)));
+    return {
+      ...createBaseResult({ ...base, ...matches, status: "ready",
+        message: note + "Ofertas de " + [...storeNames].join(", ") + "." +
+          (reused ? " Se incluyen precios consultados en las últimas 24 horas." : ""),
+      }),
+      comparisonQuery: query, webLinks: web.links,
+    };
+  }
+  return {
+    ...createBaseResult({ ...base, status: "ready",
+      message: "No conseguimos un precio verificable con stock. Probá con la marca y el modelo.",
+    }),
+    comparisonQuery: query, webLinks: web.links,
+  };
+}
 
+async function searchLink(query: string, searchedAt: Date, type: InputType) {
+  const ml = type === "mercadolibre_url";
+  const url = parseHttpUrl(query);
+  const catalogPage = ml && url && /\/(?:p|up)\/MLA-?\d+/i.test(url.pathname) &&
+    !url.searchParams.has("item_id") && !url.searchParams.has("item");
+  const item = !url || catalogPage || url.username || url.password || url.port ? null :
+    ml ? await mercadoLibreProvider.getProductByUrl(query) :
+    process.env.WEB_DISCOVERY_DISABLED === "true" ? null : await readMerchant(url.href);
+  const terms = comparisonTerms(item?.title ?? linkTerms(query));
+  if (terms) return searchText(terms, searchedAt, { input: query, type, item });
+
+  const mock = await mockProvider.getProductByUrl(query);
+  if (mock) return createBaseResult({
+    query, searchedAt, detectedType: type, ...splitMatches([mock], mock.name),
+    status: "ready", usedDemoFallback: true, message: "Ejemplo de demostración.",
+  });
   return createBaseResult({
-    query,
-    detectedType: "mercadolibre_url",
-    status: "mercadolibre_pending",
-    message: "No pudimos resolver el link de MercadoLibre.",
-    usedDemoFallback: true,
-    searchedAt,
+    query, searchedAt, detectedType: type,
+    status: ml ? "mercadolibre_pending" : "unsupported_url", usedDemoFallback: false,
+    message: "No pudimos identificar el producto en ese enlace. Escribí la marca y el modelo.",
   });
 }
 
 export async function searchProducts(input: string): Promise<SearchResult> {
-  const query = input.trim();
+  const query = input.trim().slice(0, 600);
   const searchedAt = new Date();
 
   if (!query) {
@@ -772,13 +700,11 @@ export async function searchProducts(input: string): Promise<SearchResult> {
 
   const detectedType = detectInputType(query);
 
-  if (detectedType === "mercadolibre_url") {
-    return searchMercadoLibreUrl(query, searchedAt);
-  }
-
-  if (detectedType === "url") {
-    return searchGenericUrl(query, searchedAt);
-  }
-
-  return searchText(query, searchedAt);
+  if (detectedType !== "text") return searchLink(query, searchedAt, detectedType);
+  const terms = publicTerms(query);
+  if (!terms || parseHttpUrl(query)) return createBaseResult({
+    query, searchedAt, detectedType, status: "empty", usedDemoFallback: false,
+    message: "Ingresá un nombre de producto o un enlace público a la ficha.",
+  });
+  return searchText(terms, searchedAt);
 }

@@ -1,5 +1,7 @@
+import type { Prisma } from "@/generated/prisma/client";
 import { getPrismaClient } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
+import { MerchantCooldown, webProviders } from "@/providers/stores/webProviders";
 import { providerByStoreSlug } from "@/providers/stores";
 import type { ProviderProduct } from "@/providers/stores/types";
 import { getCanonicalProductKey, slugify } from "@/lib/utils";
@@ -33,7 +35,7 @@ function getStoreBaseUrl(productUrl: string): string {
 const MAX_PERSIST_PER_SEARCH = 30;
 
 async function ensureStore(
-  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  prisma: Prisma.TransactionClient,
   slug: string,
   name: string,
   baseUrl: string,
@@ -41,24 +43,24 @@ async function ensureStore(
   return prisma.store.upsert({
     where: { slug },
     create: { slug, name, baseUrl, active: true, hasAffiliate: false, affiliateEnabled: false },
-    update: {},
+    update: { slug },
   });
 }
 
 async function ensureCategory(
-  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  prisma: Prisma.TransactionClient,
   slug: string,
   name: string,
 ) {
   return prisma.category.upsert({
     where: { slug },
     create: { slug, name, active: true },
-    update: {},
+    update: { slug },
   });
 }
 
 async function ensureProduct(
-  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  prisma: Prisma.TransactionClient,
   offer: ProviderProduct,
   categoryId: string,
 ) {
@@ -82,12 +84,12 @@ async function ensureProduct(
       imageUrl: offer.imageUrl ?? null,
       isDemo: false,
     },
-    update: { imageUrl: offer.imageUrl ?? null },
+    update: { slug: productSlug, ...(offer.imageUrl ? { imageUrl: offer.imageUrl } : {}) },
   });
 }
 
 async function upsertOffer(
-  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  prisma: Prisma.TransactionClient,
   offer: ProviderProduct,
   productId: string,
   storeId: string,
@@ -97,6 +99,7 @@ async function upsertOffer(
   });
 
   if (existing) {
+    if (existing.isDemo || (existing.lastCheckedAt && existing.lastCheckedAt >= offer.lastCheckedAt)) return null;
     return prisma.productOffer.update({
       where: { id: existing.id },
       // Reasignamos productId: si la oferta venía bajo un Product viejo (slug
@@ -130,15 +133,15 @@ async function upsertOffer(
 }
 
 async function recordTodayPriceHistory(
-  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  prisma: Prisma.TransactionClient,
   offerId: string,
   productId: string,
   storeId: string,
   offer: ProviderProduct,
   source: string,
 ) {
-  const dayStart = new Date();
-  dayStart.setHours(0, 0, 0, 0);
+  const dayStart = new Date(offer.lastCheckedAt);
+  dayStart.setUTCHours(0, 0, 0, 0);
 
   const existingToday = await prisma.priceHistory.findFirst({
     where: { offerId, recordedAt: { gte: dayStart }, isDemo: false },
@@ -160,10 +163,9 @@ async function recordTodayPriceHistory(
   }
 }
 
-// Llamar fire-and-forget cuando el usuario ve un producto o aparece en búsqueda.
 // Persiste en DB (cualquier provider real) para que el cron tenga qué actualizar.
 export async function persistProductOfferView(offer: ProviderProduct): Promise<void> {
-  if (offer.isDemo || !offer.externalId) return;
+  if (offer.isDemo || !offer.externalId || !offer.available || offer.currency !== "ARS" || !(offer.price > 0)) return;
   // Sin alimentos por ahora: red de seguridad central para que ni la búsqueda en
   // vivo (súper Día/Vea/Jumbo/Carrefour/Más Online) meta comida en el catálogo.
   if (isFoodProduct(offer.name)) return;
@@ -173,44 +175,42 @@ export async function persistProductOfferView(offer: ProviderProduct): Promise<v
   if (!prisma) return;
 
   try {
-    const store = await ensureStore(
-      prisma,
-      offer.storeSlug,
-      offer.storeName,
-      getStoreBaseUrl(offer.productUrl),
-    );
-
-    if (store.deletedAt) return;
-
-    const categorySlug = normalizeCategorySlug({
-      name: offer.name,
-      slug: offer.categorySlug,
-    }) ?? "general";
-    const category = await ensureCategory(prisma, categorySlug, categorySlug);
-
-    if (category.deletedAt) return;
-
-    const product = await ensureProduct(prisma, offer, category.id);
-
-    if (product.deletedAt) return;
-
-    const productOffer = await upsertOffer(prisma, offer, product.id, store.id);
-
-    await recordTodayPriceHistory(
-      prisma,
-      productOffer.id,
-      product.id,
-      store.id,
-      offer,
-      `${offer.provider}-view`,
-    );
+    await prisma.$transaction(async tx => {
+      const store = await ensureStore(tx, offer.storeSlug, offer.storeName, getStoreBaseUrl(offer.productUrl));
+      if (store.deletedAt || store.isDemo || !store.active) return;
+      const categorySlug = normalizeCategorySlug({ name: offer.name, slug: offer.categorySlug }) ?? "general";
+      const category = await ensureCategory(tx, categorySlug, categorySlug);
+      if (category.deletedAt) return;
+      const product = await ensureProduct(tx, offer, category.id);
+      if (product.deletedAt || product.isDemo) return;
+      const saved = await upsertOffer(tx, offer, product.id, store.id);
+      if (saved) await recordTodayPriceHistory(tx, saved.id, product.id, store.id, offer, offer.provider + "-view");
+    });
   } catch {
-    // fire-and-forget: no propagamos errores de persistencia
+    logger.warn("No se pudo guardar una oferta de la búsqueda.");
+  }
+}
+
+// Una respuesta explícita de falta de stock invalida la copia anterior.
+// Un timeout o una página ambigua nunca desactiva una oferta.
+export async function markSoldOut(offers: ProviderProduct[]) {
+  const prisma = getPrismaClient();
+  if (!prisma) return;
+  for (const item of offers.filter(o => !o.available && !o.isDemo && o.externalId).slice(0, MAX_PERSIST_PER_SEARCH)) {
+    try {
+      await prisma.productOffer.updateMany({
+        where: { externalId: item.externalId, store: { slug: item.storeSlug, isDemo: false },
+          isDemo: false, available: true, lastCheckedAt: { lt: item.lastCheckedAt } },
+        data: { available: false, lastCheckedAt: item.lastCheckedAt },
+      });
+    } catch {
+      logger.warn("No se pudo actualizar la disponibilidad.");
+    }
   }
 }
 
 // Persiste un lote de ofertas reales de una búsqueda (demand-driven tracking):
-// solo se trackea lo que la gente busca. Fire-and-forget, deduplicado y acotado.
+// solo se trackea lo que la gente busca. Deduplicado y acotado.
 export async function persistSearchResults(offers: ProviderProduct[]): Promise<void> {
   const unique = new Map<string, ProviderProduct>();
   for (const offer of offers) {
@@ -220,7 +220,7 @@ export async function persistSearchResults(offers: ProviderProduct[]): Promise<v
 
   // Secuencial a propósito: upserts paralelos de Store/Category/Product
   // compartidos producen carreras (unique violation) porque el upsert de
-  // Prisma no es atómico. Es fire-and-forget, no bloquea la respuesta.
+  // Prisma no es atómico. Esperar el guardado permite abrir la ficha al primer clic.
   const capped = Array.from(unique.values()).slice(0, MAX_PERSIST_PER_SEARCH);
   for (const offer of capped) {
     await persistProductOfferView(offer);
@@ -257,9 +257,10 @@ export async function snapshotCurrentPrices(): Promise<SnapshotResult> {
   try {
     // Tiendas con provider real (MercadoLibre + VTEX). Routeamos cada oferta
     // a su provider para refrescar el precio.
-    const providerSlugs = Array.from(providerByStoreSlug.keys());
+    const providerSlugs = Array.from(providerByStoreSlug.keys()).filter(slug =>
+      process.env.WEB_DISCOVERY_DISABLED !== "true" || !webProviders.some(p => p.name === slug));
     const stores = await prisma.store.findMany({
-      where: { slug: { in: providerSlugs }, deletedAt: null },
+      where: { slug: { in: providerSlugs }, deletedAt: null, active: true, isDemo: false },
     });
     const storeIdToSlug = new Map(stores.map((store) => [store.id, store.slug]));
     // Tiendas auto-bloqueadas por el monitor (p. ej. 403 repetidos): se saltean
@@ -391,7 +392,8 @@ export async function snapshotCurrentPrices(): Promise<SnapshotResult> {
         }
 
         updated += 1;
-      } catch {
+      } catch (error) {
+        if (error instanceof MerchantCooldown) continue;
         errors += 1;
       }
     }

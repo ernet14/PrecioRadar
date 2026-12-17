@@ -4,6 +4,10 @@
 > proyecto versionado en el repo (distinto de la memoria cross-sesión del agente, que vive
 > fuera del repo).
 
+## 2026-12-16 — Búsquedas que amplían el catálogo
+- Sólo se incorporan ofertas de fuentes verificadas. Los enlaces web quedan separados y se reutilizan capturas de hasta 24 h sin alterar su fecha.
+- La tanda semanal prioriza hasta tres modelos repetidos. Activación y límites en [Búsqueda web](../busqueda-web.md).
+
 ## 2026-08-31 — Presupuesto de egress para índices de precios
 - Data Radar y Phase Readiness comparten un guard distribuido de una ejecución diaria y una única
   consulta acotada a 90.000 filas; `/indice` consume el snapshot persistido en producción. La cota
