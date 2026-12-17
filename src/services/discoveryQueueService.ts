@@ -311,6 +311,18 @@ async function executeJob(job: {
   return { discovered: 0, note: "unknown_job_type" };
 }
 
+const DEFAULT_DISCOVERY_DAILY_BUDGET = 20;
+
+export function getDiscoveryDailyBudget(): number {
+  const parsed = Number(process.env.DISCOVERY_DAILY_BUDGET ?? "");
+  if (Number.isFinite(parsed) && parsed >= 1) return Math.min(500, Math.floor(parsed));
+  return DEFAULT_DISCOVERY_DAILY_BUDGET;
+}
+
+function startOfUtcDay(now: Date): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+}
+
 export async function processDiscoveryQueue(opts?: {
   maxJobs?: number;
   maxDurationMs?: number;
@@ -326,8 +338,34 @@ export async function processDiscoveryQueue(opts?: {
     return { status: "disabled" as const, processed: 0, succeeded: 0, failed: 0, discovered: 0, recoveredLocks: 0 };
   }
 
-  const dailyBudget = Math.min(500, Math.max(1, Number(process.env.DISCOVERY_DAILY_BUDGET ?? 120) || 120));
+  const dailyBudget = getDiscoveryDailyBudget();
+  const now = new Date();
+  const dayStart = startOfUtcDay(now);
+  let remainingBudget = dailyBudget;
+
   if (!opts?.bypassKillSwitch) {
+    const executedToday = await prisma.discoveryJob.count({
+      where: {
+        updatedAt: { gte: dayStart },
+        status: { in: ["done", "completed", "failed", "dead", "running"] },
+      },
+    });
+    remainingBudget = Math.max(0, dailyBudget - executedToday);
+    if (remainingBudget === 0) {
+      return {
+        status: "skipped" as const,
+        reason: "daily_task_budget_exhausted",
+        dailyBudget,
+        executedToday,
+        remainingToday: 0,
+        processed: 0,
+        succeeded: 0,
+        failed: 0,
+        discovered: 0,
+        recoveredLocks: 0,
+      };
+    }
+
     const permit = await acquireCronRunGuard({
       enabled: true,
       jobName: "discovery-queue",
@@ -335,13 +373,13 @@ export async function processDiscoveryQueue(opts?: {
       minIntervalSeconds: 30,
     });
     if (!permit.allowed) {
-      return { status: "skipped" as const, reason: permit.reason, processed: 0, succeeded: 0, failed: 0, discovered: 0, recoveredLocks: 0 };
+      return { status: "skipped" as const, reason: permit.reason, dailyBudget, executedToday, remainingToday: remainingBudget, processed: 0, succeeded: 0, failed: 0, discovered: 0, recoveredLocks: 0 };
     }
   }
 
-  const now = new Date();
   const recoveredLocks = await recoverStaleLocks(now);
-  const maxJobs = Math.min(25, Math.max(1, opts?.maxJobs ?? 10));
+  const requestedMax = Math.min(25, Math.max(1, opts?.maxJobs ?? 10));
+  const maxJobs = opts?.bypassKillSwitch ? requestedMax : Math.min(requestedMax, remainingBudget);
   const deadline = Date.now() + (opts?.maxDurationMs ?? 45_000);
   const workerId = opts?.workerId ?? `worker-${Date.now()}`;
 
@@ -415,20 +453,36 @@ export async function processDiscoveryQueue(opts?: {
 
 export async function getDiscoveryQueueStats() {
   const prisma = getPrismaClient();
+  const dailyBudget = getDiscoveryDailyBudget();
   if (!prisma) return null;
   try {
-    const [byStatus, byType] = await Promise.all([
+    const dayStart = startOfUtcDay(new Date());
+    const [byStatus, byType, todayByStatus] = await Promise.all([
       prisma.discoveryJob.groupBy({ by: ["status"], _count: { _all: true } }),
       prisma.discoveryJob.groupBy({
         by: ["jobType"],
         where: { status: { in: ["pending", "running", "failed"] } },
         _count: { _all: true },
       }),
+      prisma.discoveryJob.groupBy({
+        by: ["status"],
+        where: { updatedAt: { gte: dayStart }, status: { in: ["done", "completed", "failed", "dead", "running"] } },
+        _count: { _all: true },
+      }),
     ]);
+    const todayMap = Object.fromEntries(todayByStatus.map((r) => [r.status, r._count._all]));
+    const completedToday = (todayMap.done ?? 0) + (todayMap.completed ?? 0);
+    const failedToday = (todayMap.failed ?? 0) + (todayMap.dead ?? 0);
+    const executedToday = completedToday + failedToday + (todayMap.running ?? 0);
     return {
       byStatus: Object.fromEntries(byStatus.map((r) => [r.status, r._count._all])),
       pendingByType: Object.fromEntries(byType.map((r) => [r.jobType, r._count._all])),
       enabled: process.env.DISCOVERY_QUEUE_ENABLED === "true",
+      dailyBudget,
+      executedToday,
+      remainingToday: Math.max(0, dailyBudget - executedToday),
+      completedToday,
+      failedToday,
     };
   } catch {
     return null;

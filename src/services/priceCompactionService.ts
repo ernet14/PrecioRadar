@@ -3,7 +3,7 @@ import { logger } from "@/lib/logger";
 
 export type CompactionResult =
   | { status: "skipped"; reason: string }
-  | { status: "completed"; deleted: number; durationMs: number };
+  | { status: "completed"; deleted: number; logsPruned?: { providerLog: number; systemHealthLog: number; discoveryJob: number }; durationMs: number };
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -88,6 +88,45 @@ async function compactRange(
   return Number(result ?? 0);
 }
 
+const LOG_PRUNE_BATCH = 5_000;
+
+async function pruneOperationalLogs(
+  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+): Promise<{ providerLog: number; systemHealthLog: number; discoveryJob: number }> {
+  const providerCutoff = daysAgo(30);
+  const healthCutoff = daysAgo(90);
+  const discoveryCutoff = daysAgo(14);
+
+  const [providerLog, systemHealthLog, discoveryJob] = await Promise.all([
+    prisma.$executeRaw`
+      WITH victim AS (
+        SELECT id FROM "ProviderLog" WHERE "createdAt" < ${providerCutoff} LIMIT ${LOG_PRUNE_BATCH}
+      )
+      DELETE FROM "ProviderLog" WHERE id IN (SELECT id FROM victim)
+    `.catch(() => 0),
+    prisma.$executeRaw`
+      WITH victim AS (
+        SELECT id FROM "SystemHealthLog" WHERE "createdAt" < ${healthCutoff} LIMIT ${LOG_PRUNE_BATCH}
+      )
+      DELETE FROM "SystemHealthLog" WHERE id IN (SELECT id FROM victim)
+    `.catch(() => 0),
+    prisma.$executeRaw`
+      WITH victim AS (
+        SELECT id FROM "DiscoveryJob"
+        WHERE status IN ('done', 'completed', 'dead') AND "updatedAt" < ${discoveryCutoff}
+        LIMIT ${LOG_PRUNE_BATCH}
+      )
+      DELETE FROM "DiscoveryJob" WHERE id IN (SELECT id FROM victim)
+    `.catch(() => 0),
+  ]);
+
+  return {
+    providerLog: Number(providerLog ?? 0),
+    systemHealthLog: Number(systemHealthLog ?? 0),
+    discoveryJob: Number(discoveryJob ?? 0),
+  };
+}
+
 export async function compactPriceHistory(): Promise<CompactionResult> {
   const prisma = getPrismaClient();
   if (!prisma) {
@@ -122,6 +161,7 @@ export async function compactPriceHistory(): Promise<CompactionResult> {
     const dailyDeleted = await compactRange(prisma, "day", dailyFrom, dailyTo);
     const weeklyDeleted = await compactRange(prisma, "week", weeklyFrom, weeklyTo);
     const monthlyDeleted = await compactRange(prisma, "month", monthlyFrom, monthlyTo);
+    const logsPruned = await pruneOperationalLogs(prisma);
 
     const totalDeleted = dailyDeleted + weeklyDeleted + monthlyDeleted;
     const durationMs = Date.now() - jobStart;
@@ -139,12 +179,13 @@ export async function compactPriceHistory(): Promise<CompactionResult> {
           dailyDeleted,
           weeklyDeleted,
           monthlyDeleted,
+          logsPruned,
           completedAt: now.toISOString(),
         },
       },
     });
 
-    return { status: "completed", deleted: totalDeleted, durationMs };
+    return { status: "completed", deleted: totalDeleted, logsPruned, durationMs };
   } catch (error) {
     logger.error("Unable to compact price history.", { error });
 

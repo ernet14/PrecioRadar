@@ -184,11 +184,11 @@ export function SearchForm({
                   Búsquedas populares
                 </p>
               ) : null}
-              <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
+              <ul className="max-h-[55vh] divide-y divide-slate-100 overflow-y-auto sm:max-h-80">
                 {visibleSuggestions.map((item, idx) => (
                   <li
                     aria-selected={idx === activeIndex}
-                    className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-sm transition ${
+                    className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-sm transition ${
                       idx === activeIndex ? "bg-indigo-50 text-indigo-950" : "text-slate-800 hover:bg-slate-50"
                     }`}
                     key={`${item.kind}-${item.slug ?? item.text}`}
@@ -226,9 +226,11 @@ export function SearchForm({
                   className="flex w-full items-center gap-2 border-t border-slate-100 bg-indigo-50/60 px-4 py-2.5 text-left text-xs text-slate-700 hover:bg-indigo-50"
                   onMouseDown={(event) => {
                     event.preventDefault();
+                    const prev = value.trim();
                     setOpen(false);
                     setValue(visibleDidYouMean);
-                    router.push(`/buscar?q=${encodeURIComponent(visibleDidYouMean)}`);
+                    const fromParam = prev && !/^https?:\/\//i.test(prev) ? `&from=${encodeURIComponent(prev.slice(0, 80))}` : "";
+                    router.push(`/buscar?q=${encodeURIComponent(visibleDidYouMean)}${fromParam}`);
                   }}
                   type="button"
                 >

@@ -4,6 +4,11 @@
 > proyecto versionado en el repo (distinto de la memoria cross-sesión del agente, que vive
 > fuera del repo).
 
+## 2026-12-17 — Ajustes pre-publicación v2 (stock VTEX, relevancia, refresh progresivo, 20/día)
+- `vtexProvider` dejó de asumir `available: true`: ahora lee `IsAvailable`/`AvailableQuantity` entre todos los sellers/items, infiere `condition` (`inferProductCondition`) y solo escribe `ProviderLog` en fallos, parciales o latencia ≥ 3 s (evitando la acumulación medida de 65.286 filas).
+- `snapshotCurrentPrices` pasó de 500 ofertas secuenciales a selección por tiers (`hot` 6 h → `comparable` 24 h → `longtail` 72 h → `recovery` 7 d), round-robin por tienda, concurrencia configurable y corte por tiempo (`REFRESH_BATCH_LIMIT=120`, `REFRESH_CONCURRENCY=4`, `45s`). `compactPriceHistory` ahora poda `ProviderLog` > 30 d, `SystemHealthLog` > 90 d y `DiscoveryJob` > 14 d (máx. 5.000/tabla/corrida).
+- `DISCOVERY_DAILY_BUDGET` bajó a `20` tareas reales ejecutadas por día UTC (default). Se documentaron consumo real, plan gradual y runbook de backup/migración/rollback en `docs/arquitectura-escala-50k.md` y `docs/runbook-publicacion-v2.md`.
+
 ## 2026-12-17 — Motor de búsqueda v2, 72 tiendas activas, aprendizaje y alertas DB-down
 - Se registró una arquitectura modular (`VTEX`, `WooCommerce Store API`, `Shopify`, `Tiendanube`, `Schema.org`) en `src/providers/stores/registry.ts` (72 activas, 11 parciales, 5 bloqueadas, 2 `robots_blocked`) con enrutamiento por vertical (`catalog` → `core` → `all`) para no bloquear búsquedas.
 - Migración aditiva `20261217000000_search_engine_v2`: suma desglose de precios/cuotas, `matchConfidence`, `SearchSynonym`, `DiscoveredMerchant` y cola `DiscoveryJob` (gateada por `DISCOVERY_QUEUE_ENABLED="false"`). Ver `docs/tiendas-compatibilidad.md` y `docs/arquitectura-escala-50k.md`.

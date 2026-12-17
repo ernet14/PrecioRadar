@@ -1,6 +1,6 @@
 # Matriz de compatibilidad de tiendas argentinas
 
-Auditoría técnica y de `robots.txt` (`User-agent: *`) realizada el **2026-12-16**.
+Auditoría técnica y de `robots.txt` (`User-agent: *`) realizada el **2026-12-16**, y verificación en vivo de las 72 tiendas inicialmente activas el **2026-12-17** (productos en stock real `IsAvailable`/`AvailableQuantity`, precio ARS válido y enlace HTTP `200`). **71/71 activas** pasaron con stock real; **Asics AR** fue reclasificada a **parcial** porque su API pública informa `IsAvailable=false` y `AvailableQuantity=0` en todos los ítems consultados (sin stock verificable vía catálogo).
 Fuente de verdad en código: `src/providers/stores/registry.ts`.
 
 No se incluyen integraciones simuladas ni resultados ficticios. Toda tienda que devuelve desafío WAF/Cloudflare o prohíbe rastreo en `robots.txt` queda marcada explícitamente y nunca se elude.
@@ -9,8 +9,8 @@ No se incluyen integraciones simuladas ni resultados ficticios. Toda tienda que 
 
 | Estado | Cantidad | Descripción |
 | :--- | :---: | :--- |
-| **Activa** | 72 | Consulta automatizada verificada en ARS (API pública o Schema.org HTML permitido). |
-| **Parcial** | 11 | Lectura directa de ficha, OAuth restringido o solo enlace externo seguro (sin API pública estable). |
+| **Activa** | 71 | Consulta automatizada verificada en ARS con stock real y enlace HTTP 200 (API pública o Schema.org HTML permitido). |
+| **Parcial** | 12 | Lectura directa de ficha, catálogo sin stock verificable (`asics`), OAuth restringido o solo enlace externo seguro. |
 | **Bloqueada** | 5 | Bloqueo persistente por WAF/Cloudflare o 403 desde IPs de datacenter US. |
 | **Bloqueada por `robots.txt`** | 2 | `robots.txt` prohíbe rastrear el sitio o su API de catálogo para `User-agent: *`. |
 | **Total auditadas en registro** | **90** | Seleccionadas de un sondeo de ~176 dominios argentinos. |
@@ -19,7 +19,7 @@ No se incluyen integraciones simuladas ni resultados ficticios. Toda tienda que 
 
 | Plataforma | Activas | Parciales | Bloqueadas | `robots_blocked` |
 | :--- | :---: | :---: | :---: | :---: |
-| VTEX Catalog Search API | 59 | 0 | 1 (`fravega`) | 1 (`sporting`) |
+| VTEX Catalog Search API | 58 | 1 (`asics`) | 1 (`fravega`) | 1 (`sporting`) |
 | WooCommerce Store API v1 | 10 | 0 | 0 | 0 |
 | Shopify (`/products.json`) | 1 | 0 | 0 | 0 |
 | HTML / Schema.org (`webProviders`) | 2 | 2 | 0 | 0 |
@@ -27,14 +27,14 @@ No se incluyen integraciones simuladas ni resultados ficticios. Toda tienda que 
 | API oficial (Mercado Libre) | 0 | 1 | 0 | 0 |
 | Solo enlace externo | 0 | 7 | 4 | 1 |
 
-## 1. Tiendas activas (72)
+## 1. Tiendas activas (71)
 
 ### VTEX existentes (16)
 Cetrogar, Naldo, OnCity, Easy, Coppel, Carrefour, Jumbo, Vea, Día, Más Online (`sc=1`), Sportotal, Newsport, Grid, Mimo & Co, Desiderata, Portsaid.
 
-### Nuevas VTEX verificadas (43)
+### Nuevas VTEX verificadas (42)
 - **Electro / Tech / General / Hogar:** Provincia Compras, Pardo, Castillo, Diamond System, Shipin, Samsung AR, Sony Store AR, Motorola AR, BGH Store, Philips AR, Whirlpool AR, Electrolux AR, Liliana, Oster AR, Disco, Toledo, Blaisten, Colorshop, Arredo, Simmons, La Cardeuse, Norauto.
-- **Deportes:** Megasports, Sportline, Dash Deportes (`crawl-delay: 1s`), Chelsea (`crawl-delay: 1s`), Seven Sport, Topper, Fila AR, Asics AR, Under Armour AR.
+- **Deportes:** Megasports, Sportline, Dash Deportes (`crawl-delay: 1s`), Chelsea (`crawl-delay: 1s`), Seven Sport, Topper, Fila AR, Under Armour AR.
 - **Farma y perfumería:** Farmacity, Simplicity, Farmaonline, Farmaplus, Get The Look, Juleriaque, Pigmento, Rouge.
 - **Libros, juguetes y mascotas:** SBS Librería, El Mundo del Juguete (`crawl-delay: 1s`), Jugueterías Cebra, Puppis.
 
@@ -50,10 +50,11 @@ Crocs AR.
 - **Gezatek** (`gezatek.com.ar`): búsqueda y lectura directa de ficha.
 - **Access** (`access.com.ar`): búsqueda y lectura directa de ficha vía `webProviders` (conserva `externalId` estable; además expone WooCommerce Store API pública).
 
-## 2. Tiendas parcialmente compatibles (11)
+## 2. Tiendas parcialmente compatibles (12)
 
 | Tienda | Plataforma | Estado / motivo |
 | :--- | :--- | :--- |
+| Asics AR | VTEX Catalog Search API | Devuelve precios ARS y enlaces HTTP 200, pero `IsAvailable=false` y `AvailableQuantity=0` en todos los ítems públicos (sin stock verificable vía catálogo). Se excluye del enrutamiento/crawl automático; se conserva lectura directa de ficha. |
 | Mercado Libre | API oficial | `/sites/MLA/search` y `/items` de terceros bloqueados con 403; OAuth queda bajo `MERCADOLIBRE_SEARCH_ENABLED` y se soporta resolución de términos desde el enlace pegado. |
 | Mexx | HTML / Schema.org | Lectura directa de ficha por microdatos verificada; el listado de búsqueda puede no devolver todas las fichas. |
 | Deffo | HTML / Schema.org | `robots.txt` bloquea búsqueda (`*s=*`) y exige `Crawl-delay: 10s`; solo lectura directa de ficha. |

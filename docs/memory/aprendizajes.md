@@ -2,6 +2,9 @@
 
 > Cosas no obvias aprendidas trabajando en el proyecto, para no re-descubrirlas.
 
+- Los precios «fantasma» (\$1.199 heladera Whirlpool, \$1.679 Lenovo G450) en Jumbo/Vea/Coppel venían de que `vtexProvider.getBestOfferFromItem` devolvía `available: true` fijo sin leer `IsAvailable: false` / `AvailableQuantity: 0`; y `REACONDICIONADO Freidora de aire` matcheaba `aire acondicionado` porque `includes("acondicionado")` coincidía dentro de `reacondicionado`.
+- En producción (`2026-12-17`), `ProviderLog` acumuló 65.286 filas desde mayo por registrar cada búsqueda VTEX exitosa; filtrar ese log a fallos/lentitud ≥ 3 s y podar > 30 d evita desperdiciar disco en Supabase Free.
+
 - `health-watch` no alertó la caída del 7/9 porque `Promise.all` llamaba `checkProviders`/`checkCronAndJobs` sin `try/catch` en paralelo con `checkDatabase`, abortando antes de enviar mail, y la ruta respondía siempre HTTP `200`.
 - En el sondeo de ~176 tiendas AR (`2026-12-16`), `megatone.net` (`Disallow: /`) y `sporting.com.ar` (bloquea `/api/catalog_system`) restringen rastreo por `robots.txt`; `valenziana.com`, `volcom.com.ar` y `deffo.com.ar` bloquean búsqueda pero permiten lectura directa/catálogo; `fravega.com` bloquea IPs de datacenter US (requiere worker AR).
 - `SafeProductImage` (`<img>` con `referrerPolicy="no-referrer"` y fallback) evita errores 500 de `next/image` cuando una tienda integrada sirve imágenes desde un subdominio CDN nuevo y contiene el costo de Image Optimization hacia 50k productos.

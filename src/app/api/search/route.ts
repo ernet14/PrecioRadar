@@ -27,6 +27,7 @@ export async function GET(request: NextRequest) {
 
   const query = (request.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 600);
   const scope = parseScope(request.nextUrl.searchParams.get("scope"));
+  const correctedFrom = (request.nextUrl.searchParams.get("from") ?? "").trim().slice(0, 120) || null;
 
   if (!query) {
     return Response.json(
@@ -58,6 +59,8 @@ export async function GET(request: NextRequest) {
         matchedSlugs: allItems.map((i) => i.product.slug).filter(Boolean),
         singleStoreSlugs,
         externalHosts: (result.webLinks ?? []).map((w) => w.host),
+        appliedSynonym: result.appliedSynonym ?? null,
+        correctedFrom,
       }),
       new Promise<void>((resolve) => setTimeout(resolve, 1500)),
     ]).catch(() => {});

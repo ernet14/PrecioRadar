@@ -793,3 +793,21 @@ export function findClosestTerm(query: string, candidates: string[]): string | n
   }
   return best?.term ?? null;
 }
+
+const REFURBISHED_TITLE_RE =
+  /\b(reacondicionad[oa]s?|refurbished|segunda\s+seleccion|1ra\s+seleccion|primera\s+seleccion|open\s?box|caja\s+abierta|ex[\s-]?exhibicion|de\s+exhibicion|discontinuad[oa])\b/;
+const USED_TITLE_RE = /\b(usad[oa]s?|seminuev[oa]s?|segunda\s+mano)\b/;
+
+/**
+ * Infiere la condición del producto a partir de su título normalizado cuando el
+ * proveedor no expone un campo dedicado (p. ej. VTEX/WooCommerce/Shopify).
+ */
+export function inferProductCondition(
+  text: string | null | undefined,
+): "NEW" | "USED" | "REFURBISHED" {
+  if (!text) return "NEW";
+  const norm = normalizeProductName(text);
+  if (REFURBISHED_TITLE_RE.test(norm)) return "REFURBISHED";
+  if (USED_TITLE_RE.test(norm)) return "USED";
+  return "NEW";
+}

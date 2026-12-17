@@ -305,7 +305,7 @@ export function PriceHistoryChart({
       )}
 
       {hasRealPoints && windowStats && Object.values(windowStats).some(Boolean) ? (
-        <div className="grid gap-2 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           {windowLabels.map(({ days, label }) => {
             const win = windowStats[days];
             return (

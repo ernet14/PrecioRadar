@@ -1,5 +1,5 @@
 import { extractVtexPriceBreakdown } from "@/lib/pricing";
-import { normalizeProductName, slugify } from "@/lib/utils";
+import { inferProductCondition, normalizeProductName, slugify } from "@/lib/utils";
 import { normalizeCategorySlug } from "@/data/categories";
 import {
   isCircuitOpen,
@@ -87,20 +87,50 @@ function getBestOfferFromItem(item: VtexItem | undefined): {
   installments?: unknown;
   available: boolean;
 } | null {
-  const offer = item?.sellers?.[0]?.commertialOffer;
-  if (!offer || typeof offer.Price !== "number" || !Number.isFinite(offer.Price) || offer.Price <= 0) {
-    return null;
+  const sellers = Array.isArray(item?.sellers) ? item.sellers : [];
+  let bestAvailable: { price: number; listPrice?: unknown; installments?: unknown; available: true } | null = null;
+  let firstUnavailable: { price: number; listPrice?: unknown; installments?: unknown; available: false } | null = null;
+
+  for (const seller of sellers) {
+    const offer = seller?.commertialOffer;
+    if (!offer || typeof offer.Price !== "number" || !Number.isFinite(offer.Price) || offer.Price <= 0) {
+      continue;
+    }
+    const explicitlyUnavailable =
+      offer.IsAvailable === false ||
+      (typeof offer.AvailableQuantity === "number" && offer.AvailableQuantity <= 0);
+    if (!explicitlyUnavailable) {
+      if (!bestAvailable || offer.Price < bestAvailable.price) {
+        bestAvailable = {
+          price: offer.Price,
+          listPrice: offer.ListPrice,
+          installments: offer.Installments,
+          available: true,
+        };
+      }
+    } else if (!firstUnavailable) {
+      firstUnavailable = {
+        price: offer.Price,
+        listPrice: offer.ListPrice,
+        installments: offer.Installments,
+        available: false,
+      };
+    }
   }
-  return {
-    price: offer.Price,
-    listPrice: offer.ListPrice,
-    installments: offer.Installments,
-    available: true,
-  };
+
+  return bestAvailable ?? firstUnavailable;
 }
 
 function getBestOffer(product: VtexProduct) {
-  return getBestOfferFromItem(product.items?.[0]);
+  const items = Array.isArray(product.items) ? product.items : [];
+  let fallback: ReturnType<typeof getBestOfferFromItem> = null;
+  for (const item of items) {
+    const candidate = getBestOfferFromItem(item);
+    if (!candidate) continue;
+    if (candidate.available) return candidate;
+    if (!fallback) fallback = candidate;
+  }
+  return fallback;
 }
 
 function getRateLimitBackoffMs(response: Response) {
@@ -309,14 +339,17 @@ export function createVtexProvider(config: VtexStoreConfig): StoreProvider {
         }
       }
 
-      await recordProviderLog({
-        action: invalid > 0 ? "searchProducts.partial" : "searchProducts",
-        errorMessage: invalid > 0 ? `${invalid} resultados no se pudieron normalizar.` : undefined,
-        latencyMs,
-        provider: name,
-        status: "success",
-        storeSlug,
-      });
+      // Evitar inflar ProviderLog con cada búsqueda exitosa rápida.
+      if (invalid > 0 || latencyMs >= 3_000) {
+        await recordProviderLog({
+          action: invalid > 0 ? "searchProducts.partial" : "searchProducts.slow",
+          errorMessage: invalid > 0 ? `${invalid} resultados no se pudieron normalizar.` : undefined,
+          latencyMs,
+          provider: name,
+          status: "success",
+          storeSlug,
+        });
+      }
 
       return products;
     },
@@ -362,14 +395,16 @@ export function createVtexProvider(config: VtexStoreConfig): StoreProvider {
         }
       }
 
-      await recordProviderLog({
-        action: invalid > 0 ? "searchProductsByEan.partial" : "searchProductsByEan",
-        errorMessage: invalid > 0 ? `${invalid} resultados no se pudieron normalizar.` : undefined,
-        latencyMs,
-        provider: name,
-        status: "success",
-        storeSlug,
-      });
+      if (invalid > 0 || latencyMs >= 3_000) {
+        await recordProviderLog({
+          action: invalid > 0 ? "searchProductsByEan.partial" : "searchProductsByEan.slow",
+          errorMessage: invalid > 0 ? `${invalid} resultados no se pudieron normalizar.` : undefined,
+          latencyMs,
+          provider: name,
+          status: "success",
+          storeSlug,
+        });
+      }
 
       return products;
     },
@@ -514,7 +549,7 @@ export function createVtexProvider(config: VtexStoreConfig): StoreProvider {
         price: offer.price,
         ...breakdown,
         currency: "ARS" as const,
-        condition: "NEW" as const,
+        condition: inferProductCondition(product.productName),
         available: offer.available,
         isDemo: false,
         lastCheckedAt: new Date(),

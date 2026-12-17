@@ -8,9 +8,12 @@ import {
 } from "../src/lib/pricing";
 import {
   groupByConsistentVariant,
+  inferProductCondition,
   levenshteinDistance,
   resolveCanonicalKeyWithConfidence,
 } from "../src/lib/utils/text";
+import { createVtexProvider } from "../src/providers/stores/vtexProvider";
+import { getDiscoveryDailyBudget } from "../src/services/discoveryQueueService";
 import {
   getStoreRegistrySummary,
   selectActiveStoreSlugs,
@@ -292,8 +295,12 @@ test("Tiendanube parser lee JSON-LD ARS válido, detecta OutOfStock y rechaza US
 
 test("selectActiveStoreSlugs enruta por vertical, excluye robots_blocked y gatea Frávega", () => {
   const summary = getStoreRegistrySummary();
-  assert.ok(summary.activeCount >= 70);
+  assert.equal(summary.activeCount, 71);
+  assert.equal(summary.partialCount, 12);
   assert.equal(summary.robotsBlockedCount, 2);
+
+  const sportsAll = selectActiveStoreSlugs({ query: "zapatillas", scope: "all", includeFravega: false });
+  assert.ok(!sportsAll.selected.includes("asics"), "asics es partial sin stock verificable y no debe consultarse en vivo");
 
   const techCore = selectActiveStoreSlugs({ query: "RTX 5070", scope: "core", includeFravega: false });
   assert.ok(!techCore.selected.includes("farmacity"), "query tech no debe consultar farmacity");
@@ -536,4 +543,141 @@ test("searchProducts tolera tienda caída, ignora precio inválido y soporta bú
   assert.ok(allPrices.every((p) => p > 0), "no deben aparecer ofertas con precio 0");
   assert.ok(r1.storesFailed?.includes("store-down"), "debe reportar tienda caída");
   assert.ok(r1.storesResponded?.includes("store-ok"), "debe reportar tienda que respondió");
+});
+
+// ---------------------------------------------------------------------------
+// 8. Stock real VTEX, condición, filtro de accesorios/subcadenas y budget 20/día
+// ---------------------------------------------------------------------------
+
+test("VTEX respeta IsAvailable/AvailableQuantity, elige seller disponible e infiere condición", async () => {
+  const provider = createVtexProvider({
+    name: "vtex-stock-test",
+    storeSlug: "vtex-stock-test",
+    storeName: "VTEX Stock Test",
+    baseUrl: "https://vtex-stock-test.com.ar",
+  });
+
+  // Seller 0 sin stock con precio histórico viejo ($1199) -> available: false
+  const ghost = provider.normalizeProductData({
+    productId: "127325",
+    productName: "Heladera Whirlpool Con Freezer",
+    brand: "Whirlpool",
+    link: "https://vtex-stock-test.com.ar/heladera/p",
+    items: [
+      {
+        itemId: "1",
+        sellers: [{ commertialOffer: { Price: 1199, IsAvailable: false, AvailableQuantity: 0 } }],
+      },
+    ],
+  });
+  assert.equal(ghost.available, false);
+
+  // Seller 0 sin stock, seller 1 disponible -> toma seller 1
+  const multiSeller = provider.normalizeProductData({
+    productId: "200",
+    productName: "Heladera Whirlpool No Frost",
+    brand: "Whirlpool",
+    link: "https://vtex-stock-test.com.ar/heladera-2/p",
+    items: [
+      {
+        itemId: "1",
+        sellers: [
+          { commertialOffer: { Price: 1000, IsAvailable: false, AvailableQuantity: 0 } },
+          { commertialOffer: { Price: 1_500_000, IsAvailable: true, AvailableQuantity: 3 } },
+        ],
+      },
+    ],
+  });
+  assert.equal(multiSeller.available, true);
+  assert.equal(multiSeller.price, 1_500_000);
+
+  assert.equal(inferProductCondition("REACONDICIONADO Freidora de aire"), "REFURBISHED");
+  assert.equal(inferProductCondition("Celular Usado Samsung A55"), "USED");
+  assert.equal(inferProductCondition("Aire Acondicionado Split Inverter"), "NEW");
+});
+
+test("filtra accesorios, repuestos, subcadena 'reacondicionado' y degrada precios anómalos", async () => {
+  const make = (id: string, name: string, price: number, brand = "Whirlpool") => ({
+    externalId: id,
+    provider: "t1",
+    storeSlug: "t1",
+    storeName: "T1",
+    title: name,
+    name,
+    normalizedName: name.toLowerCase(),
+    brand,
+    categorySlug: "electrodomesticos",
+    price,
+    currency: "ARS" as const,
+    productUrl: `https://t1.com.ar/${id}`,
+    available: true,
+    condition: "NEW" as const,
+    isDemo: false,
+    lastCheckedAt: new Date(),
+  });
+
+  const provider: StoreProvider = {
+    name: "t1",
+    searchProducts: async () => [
+      make("1", "REACONDICIONADO Segunda Selección Freidora de aire Cecotec", 25_000, "Cecotec"),
+      make("2", "Kit de Instalación 14 Piezas para Aire Acondicionado", 29_600, "Gen"),
+      make("3", "Cubre Aire Acondicionado Chapa Negro", 155_990, "Cintek"),
+      make("4", "Mini Aire Acondicionado Portatil Recargable Humidificador", 24_990, "Gen"),
+      make("5", "Aire Acondicionado Split Inverter BGH 3500W", 950_000, "BGH"),
+      make("6", "Bosch Mecha para Taladro 8mm", 4_500, "Bosch"),
+      make("7", "Taladro Percutor Bosch GSB 550 RE", 129_999, "Bosch"),
+      make("8", "Disco Solido SSD Kingston NV3 1TB", 95_000, "Kingston"),
+      make("9", "Heladera Whirlpool No Frost 380L", 1_400_000, "Whirlpool"),
+      make("10", "Heladera Whirlpool Inverter 420L", 1_650_000, "Whirlpool"),
+      make("11", "Heladera Whirlpool Side by Side", 2_100_000, "Whirlpool"),
+      make("12", "Heladera Whirlpool Error Precio", 12_000, "Whirlpool"),
+    ],
+    getProductByUrl: async () => null,
+    getCurrentPrice: async () => null,
+    normalizeProductData: (raw) => raw as never,
+  };
+  const deps = {
+    vtexProviders: [provider],
+    discoverWeb: async () => ({ products: [], links: [] }),
+    recentOffers: async () => [],
+    persistGroups: async () => ({
+      databaseStatus: "ok" as const,
+      persistedCount: 0,
+      failedCount: 0,
+      persistedSlugs: new Map<string, string>(),
+      failedSlugs: new Set<string>(),
+    }),
+  };
+
+  const ac = await searchProducts("Aire acondicionado", deps);
+  assert.deepEqual(
+    ac.exactMatches.map((i) => i.product.name),
+    ["Aire Acondicionado Split Inverter BGH 3500W"],
+  );
+
+  // Cuando el usuario sí pide kit de instalación, debe aparecer.
+  const acKit = await searchProducts("Kit instalacion aire acondicionado", deps);
+  assert.ok(acKit.exactMatches.length + acKit.similarMatches.length >= 1);
+
+  // Accesorio con marca al principio excluido en "Taladro Bosch".
+  const drill = await searchProducts("Taladro Bosch", deps);
+  assert.deepEqual(drill.exactMatches.map((i) => i.product.name), ["Taladro Percutor Bosch GSB 550 RE"]);
+
+  // "Disco Solido SSD" NO se excluye como accesorio de amoladora.
+  const ssd = await searchProducts("Kingston SSD 1TB", deps);
+  assert.equal(ssd.exactMatches.length, 1);
+
+  // Precio anómalo ($12.000 vs mediana $1.650.000) se degrada fuera de exactMatches.
+  const fridge = await searchProducts("Heladera Whirlpool", deps);
+  assert.ok(fridge.exactMatches.every((i) => (i.bestOffer?.price ?? 0) >= 1_000_000));
+});
+
+test("DISCOVERY_DAILY_BUDGET usa default conservador de 20 tareas/día", () => {
+  const prev = process.env.DISCOVERY_DAILY_BUDGET;
+  delete process.env.DISCOVERY_DAILY_BUDGET;
+  try {
+    assert.equal(getDiscoveryDailyBudget(), 20);
+  } finally {
+    if (prev !== undefined) process.env.DISCOVERY_DAILY_BUDGET = prev;
+  }
 });

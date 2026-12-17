@@ -594,7 +594,8 @@ function EngineTelemetrySection({ telemetry }: { telemetry: EngineTelemetry }) {
                 : "border-slate-200 bg-slate-100 text-slate-600"
             }`}
           >
-            Cola de descubrimiento: {discoveryQueue?.enabled ? "activa" : "desactivada"} ({totalQueued} pendientes)
+            Cola de descubrimiento: {discoveryQueue?.enabled ? "activa" : "desactivada"} ·{" "}
+            hoy {discoveryQueue?.executedToday ?? 0}/{discoveryQueue?.dailyBudget ?? 20} tareas ({totalQueued} pendientes)
           </span>
         </div>
 

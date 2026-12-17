@@ -17,6 +17,7 @@ import type { ProductOffer, SearchResult, SearchResultItem } from "@/types";
 type SortMode = "relevance" | "price_asc" | "price_desc" | "savings_desc";
 
 type ProgressiveSearchClientProps = {
+  correctedFrom?: string | null;
   initialResult: SearchResult;
   query: string;
   returnTo: string;
@@ -395,6 +396,7 @@ function ResultCard({
 }
 
 export function ProgressiveSearchClient({
+  correctedFrom = null,
   initialResult,
   query,
   returnTo,
@@ -408,6 +410,7 @@ export function ProgressiveSearchClient({
   const [liveError, setLiveError] = useState<string | null>(null);
 
   // Filtros y ordenamiento
+  const [filtersOpenMobile, setFiltersOpenMobile] = useState(false);
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const [brandFilter, setBrandFilter] = useState("");
@@ -427,7 +430,8 @@ export function ProgressiveSearchClient({
     fetchedQueryRef.current = query;
 
     const controller = new AbortController();
-    fetch(`/api/search?q=${encodeURIComponent(query)}&scope=core`, {
+    const fromParam = correctedFrom ? `&from=${encodeURIComponent(correctedFrom)}` : "";
+    fetch(`/api/search?q=${encodeURIComponent(query)}&scope=core${fromParam}`, {
       signal: controller.signal,
     })
       .then(async (res) => {
@@ -460,7 +464,7 @@ export function ProgressiveSearchClient({
       controller.abort();
       fetchedQueryRef.current = null;
     };
-  }, [query, shouldFetchLive]);
+  }, [correctedFrom, query, shouldFetchLive]);
 
   async function handleExpandAllStores() {
     if (!query.trim() || phase !== "idle") return;
@@ -539,9 +543,16 @@ export function ProgressiveSearchClient({
     [applyFiltersAndSort, result.similarMatches],
   );
 
-  const hasActiveFilters = Boolean(
-    minPrice || maxPrice || brandFilter || storeFilter || onlyInterestFree || onlyAvailable || sortBy !== "relevance",
-  );
+  const activeFilterCount = [
+    minPrice,
+    maxPrice,
+    brandFilter,
+    storeFilter,
+    onlyInterestFree ? "1" : "",
+    onlyAvailable ? "1" : "",
+    sortBy !== "relevance" ? sortBy : "",
+  ].filter(Boolean).length;
+  const hasActiveFilters = activeFilterCount > 0;
 
   const comparedItems = useMemo(
     () => allItems.filter((item) => compareIds.includes(item.product.id)).slice(0, MAX_COMPARE),
@@ -572,7 +583,7 @@ export function ProgressiveSearchClient({
   const respondedCount = result.storesResponded?.length ?? 0;
 
   return (
-    <div className="space-y-8">
+    <div className={`space-y-8 ${comparedItems.length > 0 ? "pb-28 sm:pb-24" : ""}`}>
       {/* Barra de estado en vivo / tiendas consultadas / sinónimo / typo */}
       {query.trim() ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-100 bg-white px-4 py-3 text-xs shadow-sm">
@@ -607,7 +618,7 @@ export function ProgressiveSearchClient({
             {result.didYouMean ? (
               <Link
                 className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 font-semibold text-indigo-700 hover:bg-indigo-100"
-                href={`/buscar?q=${encodeURIComponent(result.didYouMean)}`}
+                href={`/buscar?q=${encodeURIComponent(result.didYouMean)}${!/^https?:\/\//i.test(query) ? `&from=${encodeURIComponent(query.slice(0, 80))}` : ""}`}
               >
                 ¿Quisiste decir «{result.didYouMean}»?
               </Link>
@@ -616,7 +627,7 @@ export function ProgressiveSearchClient({
 
           {result.hasMoreStores && phase === "idle" && result.scope !== "all" ? (
             <button
-              className="inline-flex h-9 items-center justify-center rounded-lg border border-violet-200 bg-violet-50 px-3.5 text-xs font-semibold text-violet-800 transition hover:bg-violet-100"
+              className="inline-flex h-10 w-full items-center justify-center rounded-lg border border-violet-200 bg-violet-50 px-3.5 text-xs font-semibold text-violet-800 transition hover:bg-violet-100 sm:h-9 sm:w-auto"
               onClick={handleExpandAllStores}
               type="button"
             >
@@ -640,7 +651,31 @@ export function ProgressiveSearchClient({
           aria-label="Filtros y ordenamiento"
           className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
         >
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+          <div className="flex items-center justify-between gap-2 sm:hidden">
+            <button
+              aria-expanded={filtersOpenMobile}
+              className="inline-flex h-10 flex-1 items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-800"
+              onClick={() => setFiltersOpenMobile((prev) => !prev)}
+              type="button"
+            >
+              <span>
+                Filtros y orden{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+              </span>
+              <span aria-hidden className="text-xs text-slate-500">
+                {filtersOpenMobile ? "Ocultar ▲" : "Mostrar ▼"}
+              </span>
+            </button>
+            {hasActiveFilters ? (
+              <button
+                className="h-10 rounded-lg px-2.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                onClick={clearFilters}
+                type="button"
+              >
+                Limpiar
+              </button>
+            ) : null}
+          </div>
+          <div className={`${filtersOpenMobile ? "mt-3 grid" : "hidden sm:grid"} gap-3 sm:grid-cols-2 lg:grid-cols-6`}>
             <label className="text-xs font-medium text-slate-600">
               <span>Precio mín. (ARS)</span>
               <input
@@ -817,9 +852,9 @@ export function ProgressiveSearchClient({
 
       {result.total > 0 && <ExploreWeb result={result} />}
 
-      {/* Barra flotante del comparador */}
+      {/* Barra flotante del comparador (z-[60] para no quedar tapada por el banner de cookies z-50) */}
       {comparedItems.length > 0 ? (
-        <div className="fixed bottom-4 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 items-center justify-between gap-3 rounded-2xl border border-violet-200 bg-slate-950 px-4 py-3 text-white shadow-2xl">
+        <div className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 z-[60] flex w-[calc(100%-1.5rem)] max-w-2xl -translate-x-1/2 flex-col gap-2.5 rounded-2xl border border-violet-200 bg-slate-950 px-4 py-3 text-white shadow-2xl sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 text-xs sm:text-sm">
             <span className="font-semibold text-violet-300">
               {comparedItems.length}/{MAX_COMPARE} seleccionados
@@ -828,16 +863,16 @@ export function ProgressiveSearchClient({
               {comparedItems.map((i) => i.product.name).join(" · ")}
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center justify-end gap-2">
             <button
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+              className="h-9 rounded-lg border border-slate-700 px-3 text-xs font-semibold text-slate-300 hover:bg-slate-800"
               onClick={() => setCompareIds([])}
               type="button"
             >
               Limpiar
             </button>
             <button
-              className="rounded-lg bg-gradient-to-r from-indigo-500 to-violet-600 px-4 py-1.5 text-xs font-semibold text-white hover:from-indigo-400 hover:to-violet-500 disabled:opacity-50"
+              className="h-9 flex-1 rounded-lg bg-gradient-to-r from-indigo-500 to-violet-600 px-4 text-xs font-semibold text-white hover:from-indigo-400 hover:to-violet-500 disabled:opacity-50 sm:flex-none"
               disabled={comparedItems.length < 2}
               onClick={() => setCompareOpen(true)}
               type="button"
@@ -852,14 +887,17 @@ export function ProgressiveSearchClient({
       {compareOpen && comparedItems.length >= 2 ? (
         <div
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+          className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/60 p-0 sm:items-center sm:p-4"
           role="dialog"
         >
-          <div className="max-h-[90vh] w-full max-w-4xl overflow-auto rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
-              <h2 className="text-lg font-bold text-slate-950">Comparación directa</h2>
+          <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-t-2xl bg-white p-4 shadow-2xl sm:rounded-2xl sm:p-6">
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-200 bg-white pb-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-950">Comparación directa</h2>
+                <p className="text-[11px] text-slate-500 sm:hidden">Deslizá horizontalmente para ver todas las columnas.</p>
+              </div>
               <button
-                className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="h-9 shrink-0 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 onClick={() => setCompareOpen(false)}
                 type="button"
               >

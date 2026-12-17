@@ -1,6 +1,6 @@
 import { getPrismaClient } from "@/lib/prisma";
 import { loggedTerms, publicTerms } from "@/lib/searchTerms";
-import { findClosestTerm, normalizeProductName } from "@/lib/utils/text";
+import { findClosestTerm, levenshteinDistance, normalizeProductName } from "@/lib/utils/text";
 import { getRegisteredStoreHosts } from "@/providers/stores/registry";
 import type { InputType } from "@/types";
 import { logger } from "@/lib/logger";
@@ -242,6 +242,8 @@ export async function recordSearchSignals(input: {
   matchedSlugs?: string[];
   singleStoreSlugs?: Array<{ slug: string; name: string }>;
   externalHosts?: string[];
+  appliedSynonym?: string | null;
+  correctedFrom?: string | null;
 }) {
   const cleanQuery = loggedTerms(input.query);
   const prisma = getPrismaClient();
@@ -321,6 +323,31 @@ export async function recordSearchSignals(input: {
 
   if (input.externalHosts && input.externalHosts.length > 0 && cleanQuery) {
     tasks.push(recordDiscoveredMerchants(input.externalHosts, cleanQuery));
+  }
+
+  // Persistir y reforzar sinónimos que devolvieron resultados reales.
+  if (input.resultsCount > 0 && cleanQuery) {
+    if (input.appliedSynonym && input.appliedSynonym.includes("→")) {
+      const [rawTerm, rawCanonical] = input.appliedSynonym.split("→").map((s) => s.trim());
+      if (rawTerm && rawCanonical) {
+        tasks.push(learnSynonym(rawTerm, rawCanonical));
+      }
+    }
+    if (input.correctedFrom) {
+      const cleanFrom = publicTerms(input.correctedFrom);
+      const normFrom = normalizeProductName(cleanFrom);
+      const normTarget = normalizeProductName(cleanQuery);
+      const looksSafe =
+        normFrom.length >= 3 &&
+        normFrom.length <= 50 &&
+        !/^\d+$/.test(normFrom) &&
+        !normFrom.includes("@") &&
+        !normFrom.includes("http") &&
+        normFrom !== normTarget;
+      if (looksSafe && levenshteinDistance(normFrom, normTarget) <= 3) {
+        tasks.push(learnSynonym(normFrom, cleanQuery));
+      }
+    }
   }
 
   try {

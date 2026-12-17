@@ -15,7 +15,7 @@ import { getTrackingOverviewForUser } from "@/services/trackedProductService";
 import type { SearchResult } from "@/types";
 
 type BuscarPageProps = {
-  searchParams: Promise<{ q?: string | string[]; tracking?: string | string[] }>;
+  searchParams: Promise<{ q?: string | string[]; tracking?: string | string[]; from?: string | string[] }>;
 };
 
 export const metadata: Metadata = {
@@ -41,6 +41,7 @@ export default async function BuscarPage({ searchParams }: BuscarPageProps) {
   const params = await searchParams;
   const query = getQueryValue(params.q).trim().slice(0, 600);
   const trackingStatus = getQueryValue(params.tracking);
+  const correctedFrom = getQueryValue(params.from).trim().slice(0, 120) || null;
   const inputType = query ? detectInputType(query) : "text";
   const isUrlQuery = inputType !== "text";
 
@@ -71,6 +72,8 @@ export default async function BuscarPage({ searchParams }: BuscarPageProps) {
       matchedSlugs: allItems.map((i) => i.product.slug).filter(Boolean),
       singleStoreSlugs,
       externalHosts: (result.webLinks ?? []).map((w) => w.host),
+      appliedSynonym: result.appliedSynonym ?? null,
+      correctedFrom,
     }).catch(() => {});
   }
 
@@ -120,6 +123,7 @@ export default async function BuscarPage({ searchParams }: BuscarPageProps) {
         <TrackingFeedback status={trackingStatus} />
 
         <ProgressiveSearchClient
+          correctedFrom={correctedFrom}
           initialResult={result}
           key={`${query}:${initialScope}`}
           query={query}

@@ -124,7 +124,7 @@ export const storeRegistry: StoreRegistryEntry[] = [
   { slug: "sevensport", name: "Seven Sport", baseUrl: "https://www.sevensport.com.ar", platform: "vtex", status: "active", verticals: ["deportes"], tier: "extended", supportsEan: true, supportsCatalogCrawl: true },
   { slug: "topper", name: "Topper", baseUrl: "https://www.topper.com.ar", platform: "vtex", status: "active", verticals: ["deportes"], tier: "extended", supportsEan: true, supportsCatalogCrawl: true },
   { slug: "fila", name: "Fila AR", baseUrl: "https://www.fila.com.ar", platform: "vtex", status: "active", verticals: ["deportes"], tier: "extended", supportsEan: true, supportsCatalogCrawl: true },
-  { slug: "asics", name: "Asics AR", baseUrl: "https://www.asics.com.ar", platform: "vtex", status: "active", verticals: ["deportes"], tier: "extended", supportsEan: true, supportsCatalogCrawl: true },
+  { slug: "asics", name: "Asics AR", baseUrl: "https://www.asics.com.ar", platform: "vtex", status: "partial", verticals: ["deportes"], tier: "extended", supportsEan: true, supportsCatalogCrawl: false, reason: "API VTEX devuelve precios ARS y enlaces HTTP 200, pero informa IsAvailable=false y AvailableQuantity=0 en todas las consultas públicas (sin stock verificable vía catálogo)." },
   { slug: "underarmour", name: "Under Armour AR", baseUrl: "https://www.underarmour.com.ar", platform: "vtex", status: "active", verticals: ["deportes"], tier: "extended", supportsEan: true, supportsCatalogCrawl: true },
   { slug: "farmacity", name: "Farmacity", baseUrl: "https://www.farmacity.com", platform: "vtex", status: "active", verticals: ["farma"], tier: "extended", supportsEan: true, supportsCatalogCrawl: true },
   { slug: "simplicity", name: "Simplicity", baseUrl: "https://www.simplicity.com.ar", platform: "vtex", status: "active", verticals: ["farma"], tier: "extended", supportsEan: true, supportsCatalogCrawl: true },
@@ -253,6 +253,7 @@ export function selectActiveStoreSlugs(opts: {
     if (entry.status === "blocked") {
       return entry.slug === "fravega" && fravegaAllowed;
     }
+    if (entry.status === "partial" && entry.platform !== "schema_html") return false;
     if (entry.searchDisallowedByRobots) return false;
     if (opts.isEan && !entry.supportsEan) return false;
     return true;

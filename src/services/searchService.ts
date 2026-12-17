@@ -23,6 +23,7 @@ import type { ProviderProduct, StoreProvider } from "@/providers/stores";
 import {
   detectInputType,
   groupByConsistentVariant,
+  inferProductCondition,
   normalizeEan,
   normalizeProductName,
 } from "@/lib/utils";
@@ -418,23 +419,94 @@ function providerProductToSearchResultItem({
   };
 }
 
-// Términos que denotan accesorios. Si el nombre del producto ARRANCA con uno de
-// estos y el query no los pide explícitamente, lo excluimos: evita que "samsung
-// galaxy a55" devuelva fundas, vidrios y cargadores antes que el producto real.
+// Términos que denotan accesorios o repuestos. Si el sujeto del producto es uno
+// de estos y el query no los pide explícitamente, lo excluimos para no tapar el
+// producto principal (fundas, kits de instalación, discos, mechas, cubre aire, etc.).
 const ACCESSORY_TERMS = new Set([
   "funda", "fundas", "carcasa", "carcasas", "protector", "protectores",
   "vidrio", "templado", "glass", "film", "mica", "pelicula", "cargador",
   "cargadores", "cable", "cables", "adaptador", "adaptadores", "soporte",
-  "soportes", "case", "cover", "estuche", "forro", "correa", "malla",
+  "soportes", "case", "cover", "estuche", "estuches", "forro", "forros",
+  "correa", "correas", "malla", "mallas", "kit", "set", "cubre", "cobertor",
+  "cobertores", "filtro", "filtros", "repuesto", "repuestos", "accesorio",
+  "accesorios", "disco", "discos", "mecha", "mechas", "broca", "brocas",
+  "punta", "puntas", "lija", "lijas", "carbon", "carbones", "escobilla",
+  "escobillas", "bolso", "bolsos", "mochila", "mochilas", "maletin", "maletines",
+  "bateria", "baterias", "burlete", "burletes", "estante", "estantes", "cajon",
+  "cajones", "anaquel", "control", "manguera", "mangueras", "base", "bases",
+  "llave", "llaves", "manija", "perilla", "perillas", "tapa", "tapas", "rejilla",
+  "bandeja", "cubetera", "termostato", "plaqueta", "sensor", "limpiador",
+  "limpiadores", "aceite", "grasa", "mandril", "guarda", "empunadura", "mensula",
+  "mensulas", "cano", "canos", "desague", "capacitor", "skin", "sticker", "hub",
+  "dock", "mousepad", "frente", "jarra", "cuchilla", "cuchillas", "bolsa", "bolsas",
+  "porta", "abrazadera", "valvula", "resistencia", "polea", "cabezal", "boquilla",
+  "sello", "empaque", "arandela", "tornillo", "tornillos", "tuerca", "almohadilla",
+  "plato", "tapon", "cartucho", "toner", "tinta", "humidificador", "difusor",
+  "brazo", "tripode", "extensor", "prolongador", "stylus", "lapiz", "cubierta",
 ]);
 
-function isAccessoryProduct(normalizedName: string) {
-  const firstToken = getQueryTokens(normalizedName)[0];
-  return firstToken ? ACCESSORY_TERMS.has(firstToken) : false;
+const ACCESSORY_PREFIX_WRAPPERS = new Set([
+  "pack", "juego", "par", "caja", "blister", "tubo", "rollo", "bolsa", "par",
+]);
+
+const STORAGE_DISCO_RE = /\bdisco(?:s)?\s+(?:solido|ssd|duro|rigido|hdd|nvme|m2|m\s?2|externo|interno)\b/;
+
+const FOR_MAIN_PRODUCT_RE =
+  /\b(?:para|compatible\s+con|repuesto\s+de|accesorio\s+de|apto\s+para)\s+(?:el\s+|la\s+|tu\s+)?(?:heladera|heladeras|taladro|taladros|amoladora|amoladoras|notebook|notebooks|laptop|aire|smart\s?tv|televisor|tv|celular|celulares|iphone|samsung|galaxy|motorola|lavarropas|microondas|placa|gpu|rtx|ryzen|cafetera|aspiradora|impresora|consola|ps5|playstation)\b/;
+
+const MINI_GADGET_AC_RE = /\b(?:mini\s+aire\s+acondicionado|humidificador|enfriador\s+portatil|ventilador\s+usb)\b/;
+
+const EXPENSIVE_MAIN_QUERY_RE =
+  /\b(?:heladera|freezer|aire\s+acondicionado|split|lavarropas|lavasecarropas|secarropas|lavavajillas|cocina|horno|anafe|microondas|smart\s?tv|televisor|\btv\b|notebook|laptop|macbook|iphone|celular|smartphone|galaxy\s?[asmf]\d|placa\s+de\s+video|rtx|gtx|rx\s?\d|taladro|amoladora|colchon|sommier|playstation|ps5)\b/;
+
+function isAccessoryTokenAt(token: string, normalizedName: string): boolean {
+  if (!ACCESSORY_TERMS.has(token)) return false;
+  if ((token === "disco" || token === "discos") && STORAGE_DISCO_RE.test(normalizedName)) {
+    return false;
+  }
+  return true;
 }
 
-function queryWantsAccessory(queryTokens: string[]) {
-  return queryTokens.some((token) => ACCESSORY_TERMS.has(token));
+function isAccessoryProduct(normalizedName: string, brand?: string | null) {
+  const words = normalizedName.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return false;
+  const brandFirst = brand ? normalizeProductName(brand).split(/\s+/)[0] : "";
+
+  if (isAccessoryTokenAt(words[0], normalizedName)) return true;
+  if (
+    words.length >= 2 &&
+    (ACCESSORY_PREFIX_WRAPPERS.has(words[0]) || /^x\d+$/.test(words[0]) || (brandFirst && words[0] === brandFirst)) &&
+    isAccessoryTokenAt(words[1], normalizedName)
+  ) {
+    return true;
+  }
+  if (FOR_MAIN_PRODUCT_RE.test(normalizedName)) return true;
+  return false;
+}
+
+function queryWantsAccessory(queryTokens: string[], normalizedQuery: string) {
+  if (queryTokens.some((token) => ACCESSORY_TERMS.has(token))) return true;
+  return /\b(?:mini|portatil|repuesto|accesorio|instalacion|compatible)\b/.test(normalizedQuery);
+}
+
+function matchesQueryToken(token: string, productWords: string[], productWordSet: Set<string>): boolean {
+  if (productWordSet.has(token)) return true;
+  if (/^\d+$/.test(token)) {
+    if (token.length >= 3) {
+      return productWords.some((w) => new RegExp(`^[a-z]{1,4}${token}[a-z]?$`).test(w));
+    }
+    return productWords.some((w) => w === `${token}p` || w === `${token}plg` || w === `${token}gb` || w === `${token}tb`);
+  }
+  if (/\d/.test(token)) {
+    return productWords.some((w) => w === token || (token.length >= 4 && w.startsWith(token)));
+  }
+  if (token.length >= 4) {
+    // Permite plurales simples ("heladera" -> "heladeras") y prefijo seguido de
+    // dígito ("ryzen5"), nunca subcadenas como "acondicionado" en "reacondicionado".
+    if (productWordSet.has(`${token}s`) || productWordSet.has(`${token}es`)) return true;
+    return productWords.some((w) => w.startsWith(token) && /^\d/.test(w.slice(token.length)));
+  }
+  return productWords.some((w) => w.startsWith(token) && /^\d/.test(w.slice(token.length)));
 }
 
 // Tokens negados en el texto del producto: "sin perfume", "no incluye cable".
@@ -491,7 +563,15 @@ function scoreProduct(
     }
   }
 
-  if (isAccessoryProduct(normalizedName) && !queryWantsAccessory(queryTokens)) {
+  const wantsAcc = queryWantsAccessory(queryTokens, normalizedQuery);
+  if (isAccessoryProduct(normalizedName, product.brand) && !wantsAcc) {
+    return null;
+  }
+  if (
+    /\baire\s+acondicionado\b/.test(normalizedQuery) &&
+    !wantsAcc &&
+    MINI_GADGET_AC_RE.test(normalizedName)
+  ) {
     return null;
   }
 
@@ -499,11 +579,14 @@ function scoreProduct(
   const productModelText = normalizeProductName(
     `${product.name} ${product.title} ${product.model ?? ""}`,
   );
-  const searchableText = `${product.normalizedName} ${normalizedName} ${normalizedTitle}`.replace(/\b(\d+)\s+(gb|tb)\b/g, "$1$2");
+  const searchableText = `${product.normalizedName} ${normalizedName} ${normalizedTitle}`
+    .replace(/\b(\d+)\s+(gb|tb)\b/g, "$1$2")
+    .replace(/\b(rtx|gtx|rx)(\d{3,4})\b/g, "$1 $2");
   const productWords = getQueryTokens(searchableText);
+  const productWordSet = new Set(productWords);
   const negatedTokens = getNegatedTokens(productWords);
   const matchedTokens = queryTokens.filter(
-    (token) => searchableText.includes(token) && !negatedTokens.has(token),
+    (token) => matchesQueryToken(token, productWords, productWordSet) && !negatedTokens.has(token),
   );
   const hasModelConflict = hasConflictingModelTokens({
     productText: productModelText,
@@ -566,7 +649,18 @@ function scoreProduct(
     matchType === "exact"
       ? 100 + matchedTokens.length * 10
       : Math.max(matchedTokens.length * 10, relatedModelScore);
-  const score = baseScore + brandBonus + coverageBonus;
+  const rawNameWords = normalizedName.split(/\s+/).filter(Boolean);
+  const brandFirstWord = product.brand ? normalizeProductName(product.brand).split(/\s+/)[0] : "";
+  const subjectWord =
+    rawNameWords[0] && rawNameWords[0] === brandFirstWord && rawNameWords[1]
+      ? rawNameWords[1]
+      : rawNameWords[0];
+  const primaryQueryWord = queryTokens.find((t) => !brandTokens.has(t) && t.length >= 3);
+  const subjectBonus =
+    subjectWord && primaryQueryWord && (subjectWord === primaryQueryWord || subjectWord === `${primaryQueryWord}s`)
+      ? 6
+      : 0;
+  const score = baseScore + brandBonus + coverageBonus + subjectBonus;
 
   return {
     matchedTokenCount: matchedTokens.length,
@@ -639,6 +733,9 @@ function splitMatches(products: ProviderProduct[], query: string) {
     title: entry.product.title,
   }));
 
+  const uniqueStoreCount = (entry: GroupedSearchMatch) =>
+    new Set(entry.item.product.offers.filter((o) => o.available).map((o) => o.storeId)).size;
+
   const groupedMatches = variantGroups
     .map((group) =>
       providerProductToSearchResultItem({
@@ -647,12 +744,45 @@ function splitMatches(products: ProviderProduct[], query: string) {
         scoredProducts: group.items,
         slug: group.slug,
       }),
-    )
-    .sort(
-      (left, right) =>
-        right.item.score - left.item.score ||
-        (left.item.bestOffer?.price ?? 0) - (right.item.bestOffer?.price ?? 0),
     );
+
+  // Degradar precios anormalmente bajos (p. ej. accesorios no etiquetados o
+  // errores de catálogo <15% de la mediana) en búsquedas de productos principales.
+  const queryTokensForMedian = getQueryTokens(normalizedQuery);
+  if (
+    !queryEan &&
+    EXPENSIVE_MAIN_QUERY_RE.test(normalizedQuery) &&
+    !queryWantsAccessory(queryTokensForMedian, normalizedQuery)
+  ) {
+    const exactPrices = groupedMatches
+      .filter((e) => e.item.matchType === "exact" && (e.item.bestOffer?.price ?? 0) > 0)
+      .map((e) => e.item.bestOffer!.price)
+      .sort((a, b) => a - b);
+    if (exactPrices.length >= 3) {
+      const median = exactPrices[Math.floor(exactPrices.length / 2)];
+      const minPlausible = Math.max(15_000, median * 0.15);
+      for (const entry of groupedMatches) {
+        const price = entry.item.bestOffer?.price ?? 0;
+        if (entry.item.matchType === "exact" && price > 0 && price < minPlausible) {
+          entry.item = {
+            ...entry.item,
+            matchType: "similar",
+            score: Math.max(10, entry.item.score - 45),
+          };
+        }
+      }
+    }
+  }
+
+  groupedMatches.sort((left, right) => {
+    const leftComp = uniqueStoreCount(left) >= 2 ? 1 : 0;
+    const rightComp = uniqueStoreCount(right) >= 2 ? 1 : 0;
+    return (
+      right.item.score - left.item.score ||
+      rightComp - leftComp ||
+      (left.item.bestOffer?.price ?? 0) - (right.item.bestOffer?.price ?? 0)
+    );
+  });
   const exactGroups = groupedMatches.filter(
     (entry) => entry.item.matchType === "exact",
   );
@@ -753,6 +883,10 @@ function offerKey(product: ProviderProduct) {
 
 type CachedSearchEntry = { expiresAt: number; result: SearchResult };
 const searchResponseCache = new Map<string, CachedSearchEntry>();
+
+export function clearSearchCache() {
+  searchResponseCache.clear();
+}
 
 function getSearchCacheTtlMs(): number {
   const configured = Number(process.env.SEARCH_CACHE_TTL_SECONDS ?? "");
@@ -936,14 +1070,13 @@ async function searchText(
     await markSoldOutFn(soldOut);
   }
 
-  const wantsUsed = /\b(usad[oa]|reacondicionad[oa]|refurbished|outlet|seminuev[oa])\b/i.test(query);
-  const products = [...combined.values()].filter(
-    (p) =>
-      p.available &&
-      p.price > 0 &&
-      p.currency === "ARS" &&
-      (wantsUsed || (p.condition !== "USED" && p.condition !== "REFURBISHED")),
-  );
+  const wantsUsed = /\b(usad[oa]|reacondicionad[oa]|refurbished|outlet|seminuev[oa]|exhibicion)\b/i.test(query);
+  const products = [...combined.values()].filter((p) => {
+    if (!p.available || !(p.price > 0) || p.currency !== "ARS") return false;
+    if (wantsUsed) return true;
+    if (p.condition === "USED" || p.condition === "REFURBISHED") return false;
+    return inferProductCondition(p.name) === "NEW";
+  });
   const matches = splitMatches(products, query);
   const realTotal = matches.exactMatches.length + matches.similarMatches.length;
 

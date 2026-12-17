@@ -115,7 +115,7 @@ export async function recentOffers(
         product: { select: { slug: true, normalizedName: true, name: true, brand: true, model: true,
           ean: true, imageUrl: true, category: { select: { slug: true } } } },
       },
-      orderBy: { lastCheckedAt: "desc" }, take: 50,
+      orderBy: [{ product: { searchHits: "desc" } }, { lastCheckedAt: "desc" }], take: 50,
     });
     const toNum = (v: unknown) => (v === null || v === undefined ? null : Number(v));
     return rows.map(row => ({

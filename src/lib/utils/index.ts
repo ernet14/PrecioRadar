@@ -7,6 +7,7 @@ export {
   formatVariantSuffix,
   getCanonicalProductKey,
   groupByConsistentVariant,
+  inferProductCondition,
   isNonIdentifyingSpecToken,
   levenshteinDistance,
   normalizeEan,
