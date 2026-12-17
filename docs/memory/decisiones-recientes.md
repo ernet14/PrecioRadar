@@ -4,6 +4,10 @@
 > proyecto versionado en el repo (distinto de la memoria cross-sesión del agente, que vive
 > fuera del repo).
 
+## 2026-12-16 — Búsquedas que amplían el catálogo (integración PrecioRadar-buscador)
+- Sólo se incorporan ofertas de fuentes verificadas. Los enlaces web quedan separados y se reutilizan capturas de hasta 24 h sin alterar su fecha.
+- La tanda semanal prioriza hasta tres modelos repetidos. Activación y límites en [Búsqueda web](../busqueda-web.md).
+
 ## 2026-12-16 — Identidad de variantes, persistencia previa a ficha y estados honestos
 - La búsqueda espera la persistencia de los resultados visibles (con todas las ofertas del grupo)
   antes de habilitar «Ver comparación»; si la base falla, mantiene los enlaces directos a tiendas

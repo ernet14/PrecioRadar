@@ -3,7 +3,7 @@ import {
   cronUnauthorizedResponse,
   noStoreHeaders,
 } from "@/lib/cronAuth";
-import { runDensifyBatch } from "@/services/densifyService";
+import { prioritizeSearchDemand, runDensifyBatch } from "@/services/densifyService";
 import {
   ALL_DENSIFY_QUERIES,
   DENSIFY_TARGET_CATEGORIES,
@@ -51,7 +51,8 @@ async function handle(request: Request) {
   const limit = parseIntParam(url, "limit") ?? DEFAULT_BATCH;
   const offset = parseIntParam(url, "offset") ?? getWeekNumber() * DEFAULT_BATCH;
 
-  const queries = selectRotatingQueries(offset, limit);
+  const rotation = selectRotatingQueries(offset, limit);
+  const queries = url.searchParams.has("offset") ? rotation : await prioritizeSearchDemand(rotation);
 
   const result = await runDensifyBatch({
     queries,

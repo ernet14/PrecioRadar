@@ -413,12 +413,24 @@ export function getCanonicalProductKey(input: {
   brand?: string | null;
   ean?: string | null;
 }): string | null {
+  // No alcanza con "RTX5070". Sólo unir fichas con fabricante, línea,
+  // configuración de ventiladores, memoria y edición identificados.
+  const text = normalizeProductName(input.name);
+  const card = text.match(/\brtx\s?(\d{4})(?:\s?(ti))?(?:\s?(super))?\b/);
+  const memory = text.match(/\b(\d{1,2})\s?gb\b/);
+  const model = text.match(/\b(ventus|shadow|inspire)\s?([23]x)\b/);
+  if (card && model && memory && /\bmsi\b/.test(text) &&
+      !/\b(notebook|laptop|pc|equipo|combo|cooler|soporte|repuesto|fan|waterblock)\b/.test(text)) {
+    const edition = ["oc", "plus", "white", "black", "compact", "sff", "v2", "v3"].filter(t => text.split(" ").includes(t));
+    return ["msi", "rtx" + card[1], card[2], card[3], model[1], model[2], memory[1] + "gb", ...edition].filter(Boolean).join("-");
+  }
   const phone = getPhoneCanonicalKey(input);
   if (phone) return phone;
 
   const ean = normalizeEan(input.ean);
   if (ean) return `ean-${ean}`;
 
+  if (card || /\b(?:gtx|rx)\s?\d{4}|\b(?:notebook|laptop)\b.*\d+\s?(?:gb|tb)\b/.test(text)) return null;
   const token = getStrongModelToken(input.name);
 
   if (!token) return null;

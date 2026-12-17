@@ -723,7 +723,11 @@ async function getRealProductDetailFromDatabase(
       return { status: "not_found" };
     }
 
-    const liveOffers = product.offers.filter((offer) => !offer.store.deletedAt);
+    const active = product.offers.filter(o => !o.store.deletedAt && o.store.active && !o.store.isDemo);
+    const cutoff = Date.now() - 86_400_000;
+    const recent = active.filter(o => o.available && o.lastCheckedAt && o.lastCheckedAt.getTime() >= cutoff);
+    // Una oferta vieja no debe desplazar a una recién consultada al abrir la ficha.
+    const liveOffers = recent.length ? recent : active;
 
     if (liveOffers.length === 0) {
       return { status: "not_found" };

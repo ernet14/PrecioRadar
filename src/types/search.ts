@@ -29,6 +29,8 @@ export type SearchResult = {
   exactMatches: SearchResultItem[];
   similarMatches: SearchResultItem[];
   total: number;
+  comparisonQuery?: string;
+  webLinks?: { url: string; host: string }[];
   status: SearchResultStatus;
   message?: string;
   usedDemoFallback: boolean;

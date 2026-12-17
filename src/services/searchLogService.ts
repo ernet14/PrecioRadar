@@ -1,3 +1,4 @@
+import { loggedTerms } from "@/lib/searchTerms";
 import { getPrismaClient } from "@/lib/prisma";
 import type { InputType, SearchResult } from "@/types";
 import { logger } from "@/lib/logger";
@@ -68,7 +69,7 @@ export async function recordSearchLog({
   categorySlug?: string | null;
   userId?: string | null;
 }): Promise<RecordSearchLogResult> {
-  const normalizedQuery = query.trim();
+  const normalizedQuery = loggedTerms(query);
 
   if (!normalizedQuery) {
     return { status: "skipped", reason: "empty_query" };

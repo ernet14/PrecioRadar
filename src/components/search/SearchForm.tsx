@@ -53,7 +53,8 @@ export function SearchForm({
             )}
             defaultValue={defaultValue}
             name="q"
-            placeholder="Samsung A55, RTX 5070, notebook Lenovo..."
+            placeholder="Modelo o enlace de una publicación"
+            maxLength={600}
             type="search"
           />
         </div>

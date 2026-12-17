@@ -1,9 +1,14 @@
+import { comparisonTerms, linkTerms, publicTerms } from "@/lib/searchTerms";
+import { parseHttpUrl } from "@/lib/utils/input";
+import { readMerchant } from "@/providers/stores/webProviders";
+import { discoverWeb, recentOffers } from "@/services/webDiscoveryService";
 import {
   mercadoLibreProvider,
   mockProvider,
   vtexProviders,
 } from "@/providers/stores";
 import {
+  markSoldOut,
   persistSearchResultGroups,
   type PersistSearchGroupInput,
   type PersistSearchSummary,
@@ -33,6 +38,10 @@ export type SearchDependencies = {
   mercadoLibreProvider?: StoreProvider;
   vtexProviders?: StoreProvider[];
   mockProvider?: StoreProvider;
+  discoverWeb?: typeof discoverWeb;
+  recentOffers?: typeof recentOffers;
+  readMerchant?: typeof readMerchant;
+  markSoldOut?: typeof markSoldOut;
   persistGroups?: (
     groups: PersistSearchGroupInput[],
   ) => Promise<PersistSearchSummary>;
@@ -133,6 +142,8 @@ function getModelTokens(normalizedText: string) {
     const currentToken = tokens[index];
     const nextToken = tokens[index + 1];
 
+    // La memoria no es parte de la palabra anterior ("OC 12GB" / "12 GB MSI").
+    if (/^\d+(?:gb|tb|mb|g|x)$/i.test(nextToken) || /^(gb|tb|mb)$/i.test(tokens[index + 2] ?? "")) continue;
     if (/^[a-z]+$/i.test(currentToken) && /^\d+[a-z0-9]*$/i.test(nextToken)) {
       modelTokens.add(`${currentToken}${nextToken}`);
     }
@@ -245,31 +256,6 @@ function getRelatedModelMatchScore(
   }
 
   return queryGalaxyModel.charAt(0) === productGalaxyModel.charAt(0) ? 30 : 0;
-}
-
-function getMercadoLibreSearchHint(url: string) {
-  const parsedUrl = parseUrl(url);
-
-  if (!parsedUrl) {
-    return "";
-  }
-
-  const queryHint =
-    parsedUrl.searchParams.get("q") ??
-    parsedUrl.searchParams.get("search") ??
-    "";
-  const pathHint = parsedUrl.pathname
-    .split("/")
-    .join(" ")
-    .replace(/[_-]+/g, " ");
-  const ignoredTokens = new Set(["ar", "com", "item", "jm", "la", "mla", "p"]);
-
-  return normalizeProductName(`${queryHint} ${pathHint}`)
-    .split(" ")
-    .filter((token) => token && !ignoredTokens.has(token))
-    .filter((token) => !/^mla\d+$/i.test(token))
-    .filter((token) => !/^\d+$/.test(token))
-    .join(" ");
 }
 
 function getStoreFromProviderProduct(product: ProviderProduct): Store {
@@ -468,6 +454,19 @@ function scoreProduct(
   const queryTokens = getQueryTokens(normalizedQuery);
   const normalizedName = normalizeProductName(product.name);
 
+  if (/\b(rtx|gtx|rx)\s?\d{4}/.test(normalizedQuery) &&
+    !/\b(notebook|laptop|pc|computadora)\b/.test(normalizedQuery) &&
+    /\b(notebook|laptop|pc gamer|computadora)\b/.test(normalizedName)) return null;
+
+  const wanted = normalizedQuery.match(/\b(rtx|gtx|rx)\s?(\d{4})(?:\s?(ti|super|xtx|xt))?\b/);
+  if (wanted) {
+    const found = normalizedName.match(/\b(rtx|gtx|rx)\s?(\d{4})(?:\s?(ti|super|xtx|xt))?\b/);
+    if (!found || wanted[1] !== found[1] || wanted[2] !== found[2] || wanted[3] !== found[3]) return null;
+    for (const variant of ["2x", "3x", "oc", "ventus", "shadow", "prime"]) {
+      if (queryTokens.includes(variant) && !normalizedName.split(" ").includes(variant)) return null;
+    }
+  }
+
   if (isAccessoryProduct(normalizedName) && !queryWantsAccessory(queryTokens)) {
     return null;
   }
@@ -476,7 +475,7 @@ function scoreProduct(
   const productModelText = normalizeProductName(
     `${product.name} ${product.title} ${product.model ?? ""}`,
   );
-  const searchableText = `${product.normalizedName} ${normalizedName} ${normalizedTitle}`;
+  const searchableText = `${product.normalizedName} ${normalizedName} ${normalizedTitle}`.replace(/\b(\d+)\s+(gb|tb)\b/g, "$1$2");
   const productWords = getQueryTokens(searchableText);
   const negatedTokens = getNegatedTokens(productWords);
   const matchedTokens = queryTokens.filter(
@@ -591,7 +590,9 @@ function isRelevantSimilarMatch({
 }
 
 function splitMatches(products: ProviderProduct[], query: string) {
-  const normalizedQuery = normalizeProductName(query);
+  const normalizedQuery = normalizeProductName(query)
+    .replace(/\b(\d+)\s+(gb|tb)\b/g, "$1$2")
+    .replace(/\b(rtx|gtx|rx)(\d{4})/g, "$1 $2");
   const queryEan = extractQueryEan(query);
   const scoredProducts = products
     .map((product) => scoreProduct(product, normalizedQuery, queryEan))
@@ -655,6 +656,7 @@ function splitMatches(products: ProviderProduct[], query: string) {
 function orderGroupsForPersistence(
   exactGroups: GroupedSearchMatch[],
   similarGroups: GroupedSearchMatch[],
+  fresh: Map<string, ProviderProduct>,
 ): PersistSearchGroupInput[] {
   const prioritized = [
     ...exactGroups.slice(0, VISIBLE_EXACT_LIMIT),
@@ -663,16 +665,19 @@ function orderGroupsForPersistence(
     ...similarGroups.slice(VISIBLE_SIMILAR_LIMIT),
   ];
 
-  return prioritized.map((entry) => ({
-    canonicalKey: entry.canonicalKey,
-    offers: entry.rawOffers,
-    slug: entry.item.product.slug,
-  }));
+  return prioritized
+    .map((entry) => ({
+      canonicalKey: entry.canonicalKey,
+      offers: entry.rawOffers.filter((offer) => fresh.has(offerKey(offer))),
+      slug: entry.item.product.slug,
+    }))
+    .filter((entry) => entry.offers.length > 0);
 }
 
 function applyPersistenceSummary(
   items: SearchResultItem[],
   summary: PersistSearchSummary,
+  cachedSlugs: Set<string>,
 ): SearchResultItem[] {
   const unavailableMessage =
     summary.databaseStatus === "ok"
@@ -704,6 +709,10 @@ function applyPersistenceSummary(
       };
     }
 
+    if (cachedSlugs.has(item.product.slug)) {
+      return { ...item, detailAvailable: true, detailUnavailableReason: undefined };
+    }
+
     return {
       ...item,
       detailAvailable: false,
@@ -712,216 +721,207 @@ function applyPersistenceSummary(
   });
 }
 
+function offerKey(product: ProviderProduct) {
+  return product.storeSlug + ":" + product.externalId;
+}
+
 async function searchText(
   query: string,
   searchedAt: Date,
   deps: SearchDependencies,
-) {
+  origin?: { input: string; type: InputType; item: ProviderProduct | null },
+): Promise<SearchResult> {
   const mlProvider = deps.mercadoLibreProvider ?? mercadoLibreProvider;
   const storeVtexProviders = deps.vtexProviders ?? vtexProviders;
-  const fallbackMockProvider = deps.mockProvider ?? mockProvider;
   const persistGroups = deps.persistGroups ?? persistSearchResultGroups;
+  const hasInjectedProviders =
+    deps.mercadoLibreProvider !== undefined || deps.vtexProviders !== undefined;
+  const discoverWebFn =
+    deps.discoverWeb ??
+    (hasInjectedProviders
+      ? async () => ({ products: [] as ProviderProduct[], links: [] as { url: string; host: string }[] })
+      : discoverWeb);
+  const recentOffersFn =
+    deps.recentOffers ??
+    (hasInjectedProviders ? async () => [] as ProviderProduct[] : recentOffers);
+  const markSoldOutFn = deps.markSoldOut ?? markSoldOut;
   const queryEan = extractQueryEan(query);
+  const seed = origin?.item;
 
-  // Consultamos todos los proveedores reales en paralelo. Si la consulta es un
-  // EAN, usamos además la búsqueda directa por código de barras en VTEX.
-  const providerResults = await Promise.all([
-    mlProvider.searchProducts(query),
-    ...storeVtexProviders.map((provider) =>
-      queryEan && provider.searchProductsByEan
-        ? provider.searchProductsByEan(queryEan)
-        : provider.searchProducts(query),
-    ),
+  // Consultamos proveedores reales, descubrimiento web verificado y capturas
+  // recientes (24 h) en paralelo. Para EAN usamos el endpoint dedicado VTEX.
+  const [providers, web, catalog] = await Promise.all([
+    Promise.all([
+      mlProvider.searchProducts(query).catch(() => [] as ProviderProduct[]),
+      ...storeVtexProviders.map((provider) =>
+        (queryEan && provider.searchProductsByEan
+          ? provider.searchProductsByEan(queryEan)
+          : provider.searchProducts(query)
+        ).catch(() => [] as ProviderProduct[]),
+      ),
+    ]),
+    queryEan
+      ? Promise.resolve({ products: [] as ProviderProduct[], links: [] as { url: string; host: string }[] })
+      : discoverWebFn(query, seed ?? undefined),
+    recentOffersFn(query, searchedAt),
   ]);
-  const realProducts = providerResults.flat();
-  const realMatches = splitMatches(realProducts, query);
-  const realTotal =
-    realMatches.exactMatches.length + realMatches.similarMatches.length;
+
+  // Una respuesta actual, incluso sin stock, reemplaza a la captura previa.
+  const fresh = new Map<string, ProviderProduct>();
+  for (const product of [...providers.flat(), ...web.products, ...(seed ? [seed] : [])]) {
+    if (!product.isDemo && product.externalId) fresh.set(offerKey(product), product);
+  }
+  const combined = new Map(catalog.map((item) => [offerKey(item), item]));
+  for (const [key, item] of fresh) combined.set(key, item);
+  const soldOut = [...fresh.values()].filter(
+    (item) =>
+      !item.available &&
+      (seed === item || catalog.some((stored) => offerKey(stored) === offerKey(item))),
+  );
+  if (soldOut.length > 0) {
+    await markSoldOutFn(soldOut);
+  }
+
+  const products = [...combined.values()].filter(
+    (p) =>
+      p.available &&
+      p.price > 0 &&
+      p.currency === "ARS" &&
+      p.condition !== "USED" &&
+      p.condition !== "REFURBISHED",
+  );
+  const matches = splitMatches(products, query);
+  const realTotal = matches.exactMatches.length + matches.similarMatches.length;
+
+  const base = {
+    detectedType: origin?.type ?? "text",
+    query: origin?.input ?? query,
+    searchedAt,
+    usedDemoFallback: false,
+  } as const;
 
   if (realTotal > 0) {
-    // Persistimos ANTES de responder (priorizando los resultados visibles y
-    // todas las ofertas de cada grupo) para que «Ver comparación» abra la ficha
-    // al primer clic, al recargar y por URL directa.
+    const cachedSlugs = new Set<string>();
+    for (const group of [...matches.exactGroups, ...matches.similarGroups]) {
+      if (group.rawOffers.some((offer) => !fresh.has(offerKey(offer)) && Boolean(offer.slug))) {
+        cachedSlugs.add(group.item.product.slug);
+      }
+    }
+
     const groupsToPersist = orderGroupsForPersistence(
-      realMatches.exactGroups,
-      realMatches.similarGroups,
+      matches.exactGroups,
+      matches.similarGroups,
+      fresh,
     );
-    const persistenceSummary = await persistGroups(groupsToPersist);
+    const persistenceSummary: PersistSearchSummary =
+      groupsToPersist.length > 0
+        ? await persistGroups(groupsToPersist)
+        : { persistedSlugs: new Map(), failedSlugs: new Set(), databaseStatus: "ok" };
+
     const exactMatches = applyPersistenceSummary(
-      realMatches.exactMatches,
+      matches.exactMatches,
       persistenceSummary,
+      cachedSlugs,
     );
     const similarMatches = applyPersistenceSummary(
-      realMatches.similarMatches,
+      matches.similarMatches,
       persistenceSummary,
+      cachedSlugs,
     );
 
-    const storeNames = Array.from(
-      new Set(realProducts.map((product) => product.storeName)),
-    );
-    const storesLabel =
-      storeNames.length > 1
-        ? `${storeNames.slice(0, -1).join(", ")} y ${storeNames.at(-1)}`
-        : storeNames[0];
-    const message =
+    const storeNames = Array.from(new Set(products.map((product) => product.storeName)));
+    const note = origin && !seed ? "No se pudo verificar la publicación original. " : "";
+    const reused = products.some((p) => !fresh.has(offerKey(p)));
+    const persistNote =
       persistenceSummary.databaseStatus === "ok"
-        ? `Resultados reales obtenidos desde ${storesLabel}.`
-        : `Resultados reales obtenidos desde ${storesLabel}. Algunas fichas no se pudieron guardar temporalmente, pero los enlaces a las tiendas siguen disponibles.`;
+        ? ""
+        : " Algunas fichas no se pudieron guardar temporalmente, pero los enlaces a las tiendas siguen disponibles.";
 
-    return createBaseResult({
-      query,
-      detectedType: "text",
-      exactMatches,
-      similarMatches,
-      status: "ready",
-      message,
-      persistenceStatus: persistenceSummary.databaseStatus,
-      usedDemoFallback: false,
-      searchedAt,
-    });
+    return {
+      ...createBaseResult({
+        ...base,
+        exactMatches,
+        similarMatches,
+        status: "ready",
+        persistenceStatus: persistenceSummary.databaseStatus,
+        message:
+          note +
+          "Ofertas de " +
+          storeNames.join(", ") +
+          "." +
+          (reused ? " Se incluyen precios consultados en las últimas 24 horas." : "") +
+          persistNote,
+      }),
+      comparisonQuery: query,
+      webLinks: web.links,
+    };
   }
 
-  const products = await fallbackMockProvider.searchProducts(query);
-  const matches = splitMatches(products, query);
-  const total = matches.exactMatches.length + matches.similarMatches.length;
-
-  return createBaseResult({
-    query,
-    detectedType: "text",
-    exactMatches: matches.exactMatches,
-    similarMatches: matches.similarMatches,
-    status: "ready",
-    message:
-      total === 0
-        ? "No encontramos resultados demo para esta busqueda."
-        : "Resultados demo generados con mockProvider.",
-    persistenceStatus: "skipped",
-    usedDemoFallback: true,
-    searchedAt,
-  });
-}
-
-async function searchGenericUrl(
-  query: string,
-  searchedAt: Date,
-  deps: SearchDependencies,
-) {
-  const fallbackMockProvider = deps.mockProvider ?? mockProvider;
-  const mockProduct = await fallbackMockProvider.getProductByUrl(query);
-
-  if (mockProduct) {
-    const matches = splitMatches([mockProduct], mockProduct.name);
-
-    return createBaseResult({
-      query,
-      detectedType: "url",
-      exactMatches: matches.exactMatches,
-      similarMatches: matches.similarMatches,
+  return {
+    ...createBaseResult({
+      ...base,
       status: "ready",
-      message: "URL encontrada en los datos demo.",
       persistenceStatus: "skipped",
-      usedDemoFallback: true,
-      searchedAt,
-    });
-  }
-
-  return createBaseResult({
-    query,
-    detectedType: "url",
-    status: "unsupported_url",
-    message:
-      "Por ahora solo preparamos URLs de MercadoLibre y URLs demo conocidas.",
-    persistenceStatus: "skipped",
-    usedDemoFallback: true,
-    searchedAt,
-  });
+      message:
+        "No conseguimos un precio verificable con stock. Probá con la marca y el modelo.",
+    }),
+    comparisonQuery: query,
+    webLinks: web.links,
+  };
 }
 
-async function searchMercadoLibreUrl(
+async function searchLink(
   query: string,
   searchedAt: Date,
+  type: InputType,
   deps: SearchDependencies,
 ) {
   const mlProvider = deps.mercadoLibreProvider ?? mercadoLibreProvider;
-  const storeVtexProviders = deps.vtexProviders ?? vtexProviders;
   const fallbackMockProvider = deps.mockProvider ?? mockProvider;
-  const persistGroups = deps.persistGroups ?? persistSearchResultGroups;
-
-  const mercadoLibreProduct = await mlProvider.getProductByUrl(query);
-
-  if (mercadoLibreProduct) {
-    const matches = splitMatches([mercadoLibreProduct], mercadoLibreProduct.name);
-    const persistenceSummary = await persistGroups(
-      orderGroupsForPersistence(matches.exactGroups, matches.similarGroups),
-    );
-
-    return createBaseResult({
-      query,
-      detectedType: "mercadolibre_url",
-      exactMatches: applyPersistenceSummary(matches.exactMatches, persistenceSummary),
-      similarMatches: applyPersistenceSummary(matches.similarMatches, persistenceSummary),
-      status: "ready",
-      message: "Producto resuelto desde MercadoLibreProvider.",
-      persistenceStatus: persistenceSummary.databaseStatus,
-      usedDemoFallback: false,
-      searchedAt,
-    });
+  const readMerchantFn = deps.readMerchant ?? readMerchant;
+  const ml = type === "mercadolibre_url";
+  const url = parseHttpUrl(query);
+  const catalogPage =
+    ml &&
+    url &&
+    /\/(?:p|up)\/MLA-?\d+/i.test(url.pathname) &&
+    !url.searchParams.has("item_id") &&
+    !url.searchParams.has("item");
+  const item =
+    !url || catalogPage || url.username || url.password || url.port
+      ? null
+      : ml
+        ? await mlProvider.getProductByUrl(query).catch(() => null)
+        : process.env.WEB_DISCOVERY_DISABLED === "true"
+          ? null
+          : await readMerchantFn(url.href).catch(() => null);
+  const terms = comparisonTerms(item?.title ?? linkTerms(query));
+  if (terms) {
+    return searchText(terms, searchedAt, deps, { input: query, type, item });
   }
 
-  const mockProduct = await fallbackMockProvider.getProductByUrl(query);
-
-  if (mockProduct) {
-    const matches = splitMatches([mockProduct], mockProduct.name);
-
+  const mock = await fallbackMockProvider.getProductByUrl(query);
+  if (mock) {
     return createBaseResult({
       query,
-      detectedType: "mercadolibre_url",
-      exactMatches: matches.exactMatches,
-      similarMatches: matches.similarMatches,
+      searchedAt,
+      detectedType: type,
+      ...splitMatches([mock], mock.name),
       status: "ready",
-      message: "URL MercadoLibre demo encontrada en mockProvider.",
       persistenceStatus: "skipped",
       usedDemoFallback: true,
-      searchedAt,
+      message: "Ejemplo de demostración.",
     });
   }
-
-  const fallbackQuery = getMercadoLibreSearchHint(query);
-
-  if (fallbackQuery) {
-    const providerResults = await Promise.all(
-      storeVtexProviders.map((provider) => provider.searchProducts(fallbackQuery)),
-    );
-    const fallbackProducts = providerResults.flat();
-    const matches = splitMatches(fallbackProducts, fallbackQuery);
-
-    if (matches.exactMatches.length + matches.similarMatches.length > 0) {
-      const persistenceSummary = await persistGroups(
-        orderGroupsForPersistence(matches.exactGroups, matches.similarGroups),
-      );
-      return createBaseResult({
-        query,
-        detectedType: "mercadolibre_url",
-        exactMatches: applyPersistenceSummary(matches.exactMatches, persistenceSummary),
-        similarMatches: applyPersistenceSummary(matches.similarMatches, persistenceSummary),
-        status: "ready",
-        message:
-          "No resolvimos el link de MercadoLibre; te mostramos productos equivalentes en otras tiendas.",
-        persistenceStatus: persistenceSummary.databaseStatus,
-        usedDemoFallback: false,
-        searchedAt,
-      });
-    }
-  }
-
   return createBaseResult({
     query,
-    detectedType: "mercadolibre_url",
-    status: "mercadolibre_pending",
-    message: "No pudimos resolver el link de MercadoLibre.",
-    persistenceStatus: "skipped",
-    usedDemoFallback: true,
     searchedAt,
+    detectedType: type,
+    status: ml ? "mercadolibre_pending" : "unsupported_url",
+    persistenceStatus: "skipped",
+    usedDemoFallback: false,
+    message:
+      "No pudimos identificar el producto en ese enlace. Escribí la marca y el modelo.",
   });
 }
 
@@ -929,7 +929,7 @@ export async function searchProducts(
   input: string,
   deps: SearchDependencies = {},
 ): Promise<SearchResult> {
-  const query = input.trim();
+  const query = input.trim().slice(0, 600);
   const searchedAt = new Date();
 
   if (!query) {
@@ -946,13 +946,24 @@ export async function searchProducts(
 
   const detectedType = detectInputType(query);
 
-  if (detectedType === "mercadolibre_url") {
-    return searchMercadoLibreUrl(query, searchedAt, deps);
+  if (detectedType !== "text") {
+    return searchLink(query, searchedAt, detectedType, deps);
   }
-
-  if (detectedType === "url") {
-    return searchGenericUrl(query, searchedAt, deps);
+  const directEan = extractQueryEan(query);
+  if (directEan) {
+    return searchText(directEan, searchedAt, deps);
   }
-
-  return searchText(query, searchedAt, deps);
+  const terms = publicTerms(query);
+  if (!terms || parseHttpUrl(query)) {
+    return createBaseResult({
+      query,
+      searchedAt,
+      detectedType,
+      status: "empty",
+      persistenceStatus: "skipped",
+      usedDemoFallback: false,
+      message: "Ingresá un nombre de producto o un enlace público a la ficha.",
+    });
+  }
+  return searchText(terms, searchedAt, deps);
 }

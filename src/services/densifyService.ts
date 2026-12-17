@@ -1,3 +1,5 @@
+import { compareMerchantPages } from "@/providers/stores/webProviders";
+import { hardwareStores } from "@/services/webDiscoveryService";
 import { vtexProviders } from "@/providers/stores/vtexStores";
 import type { ProviderProduct } from "@/providers/stores/types";
 import { getPrismaClient } from "@/lib/prisma";
@@ -201,7 +203,10 @@ export async function discoverDensifyCandidates(opts: DensifyOptions): Promise<D
   const allProducts: ProviderProduct[] = [];
 
   for (const query of opts.queries) {
-    const results = await Promise.all(providers.map((provider) => provider.searchProducts(query)));
+    const results = await Promise.all([
+      ...providers.map(provider => provider.searchProducts(query).catch(() => [])),
+      compareMerchantPages(query, hardwareStores(query)),
+    ]);
     allProducts.push(...results.flat());
   }
 
@@ -215,7 +220,7 @@ export async function discoverDensifyCandidates(opts: DensifyOptions): Promise<D
 
 export async function runDensifyBatch(opts: DensifyOptions): Promise<DensifyResult> {
   const suspectRatio = opts.suspectRatio ?? DEFAULT_SUSPECT_RATIO;
-  const providers = vtexProviders.filter((provider) => !provider.blocked);
+  const providers = [...new Set([...vtexProviders.filter(provider => !provider.blocked), ...opts.queries.flatMap(hardwareStores)])];
 
   try {
     const groups = await discoverDensifyCandidates(opts);
@@ -269,5 +274,36 @@ export async function runDensifyBatch(opts: DensifyOptions): Promise<DensifyResu
       comparableRate: 0,
       reason: msg,
     };
+  }
+}
+
+// Reintentar modelos pedidos por usuarios sin reenviar consultas completas ni
+// identificadores. Sólo se extraen familias de producto con formato conocido.
+export function repeatedModels(queries: string[]) {
+  const counts = new Map<string, number>();
+  for (const query of queries) {
+    const match = normalizeProductName(query).match(
+      /\b(?:(?:rtx|gtx|rx)\s?\d{4}(?:\s?(?:ti|super|xtx|xt))?|(?:samsung\s+(?:galaxy\s+)?|galaxy\s+)[asm]\d{2}(?:\s+(?:ultra|plus|fe))?|iphone\s+\d{2}(?:\s+pro(?: max)?)?|ryzen\s+[3579]\s+\d{4}[a-z]{0,3})\b/,
+    );
+    if (!match) continue;
+    const model = match[0].replace(/^(rtx|gtx|rx)(\d)/, "$1 $2");
+    counts.set(model, (counts.get(model) ?? 0) + 1);
+  }
+  return [...counts].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([model]) => model);
+}
+
+export async function prioritizeSearchDemand(rotation: string[]) {
+  const prisma = getPrismaClient();
+  if (!prisma || rotation.length < 4 || process.env.WEB_DISCOVERY_DISABLED === "true") return rotation;
+  try {
+    const recent = await prisma.searchLog.findMany({
+      where: { createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) }, detectedType: "text" },
+      select: { query: true }, orderBy: { createdAt: "desc" }, take: 300,
+    });
+    const demand = repeatedModels(recent.map(row => row.query));
+    const seen = new Set(demand);
+    return [...demand, ...rotation.filter(q => !seen.has(normalizeProductName(q)))].slice(0, rotation.length);
+  } catch {
+    return rotation;
   }
 }

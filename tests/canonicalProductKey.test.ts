@@ -234,11 +234,19 @@ test("ignora tokens de almacenamiento, GPU y familias de chasis como SKU (SSD512
   );
   assert.equal(
     getCanonicalProductKey({
-      name: "Placa de Video 12GB MSI RTX5070 Ventus 2x OC",
+      name: "Placa de Video MSI RTX5070",
       brand: "MSI",
       ean: "215258",
     }),
     null,
+  );
+  assert.equal(
+    getCanonicalProductKey({
+      name: "Placa de Video 12GB MSI RTX5070 Ventus 2x OC",
+      brand: "MSI",
+      ean: "215258",
+    }),
+    "msi-rtx5070-ventus-2x-12gb-oc",
   );
 });
 

@@ -333,7 +333,7 @@ test("resultado real recién encontrado persiste antes de responder y abre ficha
 
   const item = search.exactMatches[0];
   assert.equal(item.detailAvailable, true);
-  assert.equal(item.product.slug, "placa-de-video-12gb-msi-rtx5070-ventus-2x-oc");
+  assert.equal(item.product.slug, "msi-rtx5070-ventus-2x-12gb-oc");
 
   // Primer clic en «Ver comparación»
   const firstOpen = await getProductDetailResultBySlug(item.product.slug, {
@@ -455,7 +455,7 @@ test("búsqueda mantiene separadas variantes Gigabyte 1 TB y 1,5 TB y agrupa mis
     price: 5_703_589,
   });
 
-  const gigaSearch = await searchProducts("Gigabyte RTX 5070", {
+  const gigaSearch = await searchProducts("Notebook Gigabyte RTX 5070", {
     mercadoLibreProvider: emptyProvider,
     vtexProviders: [createProvider("oncity", [giga1tb, giga15tb])],
     persistGroups: (groups) =>

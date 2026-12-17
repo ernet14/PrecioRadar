@@ -7,6 +7,8 @@ import { OutboundOfferLink } from "@/components/analytics/OutboundOfferLink";
 import { TrackOnMount } from "@/components/analytics/TrackOnMount";
 import { TrackProductButton } from "@/components/product/TrackProductButton";
 import { TrackingFeedback } from "@/components/product/TrackingFeedback";
+import { ExploreWeb } from "@/components/search/ExploreWeb";
+import { loggedTerms } from "@/lib/searchTerms";
 import { SearchForm } from "@/components/search/SearchForm";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
@@ -73,7 +75,7 @@ function StatusMessage({ result }: { result: SearchResult }) {
       : result.status === "unsupported_url"
         ? "URL no soportada"
         : result.status === "mercadolibre_pending"
-          ? "MercadoLibre preparado"
+          ? "Publicación sin verificar"
           : isDegraded
             ? "Fichas temporalmente limitadas"
             : "Estado de b\u00fasqueda";
@@ -127,7 +129,13 @@ function ResultCard({
 }) {
   const offer = item.bestOffer;
   const offersCount = item.product.offers.length;
-  const topOffers = item.product.offers.slice(0, 2);
+  const stores = new Set<string>();
+  const distinctOffers = item.product.offers.filter(offer => {
+    if (!offer.available || stores.has(offer.storeId)) return false;
+    stores.add(offer.storeId);
+    return true;
+  });
+  const topOffers = distinctOffers.slice(0, 3);
   const recommendation = item.product.recommendation;
   const imageUrl = item.product.imageUrl ?? offer?.imageUrl ?? null;
 
@@ -180,8 +188,12 @@ function ResultCard({
                 {item.product.name}
               </h3>
               <p className="mt-2 text-sm font-medium text-slate-500">
-                Producto agrupado con {offersCount} oferta
-                {offersCount === 1 ? "" : "s"} para comparar.
+                {offersCount} oferta{offersCount === 1 ? "" : "s"} en {stores.size} tienda{stores.size === 1 ? "" : "s"}.
+                {stores.size > 1 && topOffers[1].price > topOffers[0].price && (
+                  <span className="ml-2 text-emerald-700">
+                    Diferencia con la segunda tienda de {formatCurrencyARS(topOffers[1].price - topOffers[0].price)}.
+                  </span>
+                )}
               </p>
             </div>
 
@@ -207,7 +219,7 @@ function ResultCard({
                   <div>
                     <p className="text-lg font-semibold">Ofertas destacadas</p>
                     <p className="text-sm text-slate-300">
-                      Mini comparación de tiendas para este producto.
+                      Precios publicados sin envío. Revisá el medio de pago y las cuotas en cada tienda.
                     </p>
                   </div>
                   <span className="text-xs font-semibold uppercase tracking-[0.12em] text-indigo-200">
@@ -445,15 +457,16 @@ export default async function BuscarPage({ searchParams }: BuscarPageProps) {
   const query = getQueryValue(params.q);
   const trackingStatus = getQueryValue(params.tracking);
   const result = await searchProducts(query);
+  const searchTerm = result.comparisonQuery ?? loggedTerms(query);
   const user = await getCurrentUser();
   await recordSearchLog({
     categorySlug: getSearchLogCategorySlug(result),
     detectedType: result.detectedType,
-    query,
+    query: searchTerm,
     userId: user?.id,
   });
   const trackingOverview = await getTrackingOverviewForUser(user?.id);
-  const returnTo = query ? `/buscar?q=${encodeURIComponent(query)}` : "/buscar";
+  const returnTo = searchTerm ? `/buscar?q=${encodeURIComponent(searchTerm)}` : "/buscar";
 
   return (
     <main className="bg-section-soft py-10 text-slate-950">
@@ -461,7 +474,7 @@ export default async function BuscarPage({ searchParams }: BuscarPageProps) {
         <TrackOnMount
           event="search"
           params={{
-            search_term: query,
+            search_term: searchTerm,
             results_count:
               result.exactMatches.length + result.similarMatches.length,
           }}
@@ -492,7 +505,7 @@ export default async function BuscarPage({ searchParams }: BuscarPageProps) {
           <div className="mt-6">
             <SearchForm
               defaultValue={query}
-              helperText="Ejemplos: Samsung A55, RTX 5070, notebook Lenovo. Los datos de demostración están identificados."
+              helperText="Escribí un modelo o pegá un enlace. Consultamos tiendas y guardamos las ofertas verificadas para futuras búsquedas."
               id="buscar-search"
               variant="hero"
             />
@@ -502,6 +515,7 @@ export default async function BuscarPage({ searchParams }: BuscarPageProps) {
         <TrackingFeedback status={trackingStatus} />
 
         <StatusMessage result={result} />
+        {result.total === 0 && <ExploreWeb result={result} />}
 
         <ResultsSection
           displayLimit={MAX_EXACT_RESULTS}
@@ -520,6 +534,7 @@ export default async function BuscarPage({ searchParams }: BuscarPageProps) {
           title="Resultados similares"
           trackingOverview={trackingOverview}
         />
+        {result.total > 0 && <ExploreWeb result={result} />}
       </Container>
     </main>
   );
