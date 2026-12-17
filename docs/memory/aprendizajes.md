@@ -2,6 +2,8 @@
 
 > Cosas no obvias aprendidas trabajando en el proyecto, para no re-descubrirlas.
 
+- En el build de Next, la política CSP global impedía cargar el elemento oficial de Google; la regla de `/buscar/google` debe ir después de `/:path*` en `headers()` de `next.config.ts`. Verificar cabeceras de ambas rutas contra el servidor compilado.
+
 - En `cron-job.org` free, el timeout es de 30 s y auto-desactiva jobs tras 25 fallos consecutivos: por eso `refresh-prices` (cada 4 h) y `daily-report` (06:00 UTC) dejaron de ejecutarse tras la caída del 7/9, mientras `health-watch` (cada 30 min, que devolvía `200`) siguió activo y retomó automáticamente al recuperar la DB.
 - El token `gh` local solo tiene scopes `gist, read:org, repo` (falta `workflow`): antes de pushear `.github/workflows/scheduled-automation.yml` hay que correr `gh auth refresh -s workflow`.
 

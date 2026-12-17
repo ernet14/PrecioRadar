@@ -4,6 +4,10 @@
 > proyecto versionado en el repo (distinto de la memoria cross-sesión del agente, que vive
 > fuera del repo).
 
+## 2026-12-17 — Integración de Google y Brave (sin claves por defecto)
+- Google muestra su elemento oficial en una página independiente (`/buscar/google`) con CSP aislada y `noindex` solo si `NEXT_PUBLIC_GOOGLE_PSE_ID` está configurado al compilar; sin claves, `ExploreWeb` abre búsquedas públicas de Google y Brave orientadas a Argentina.
+- Search Console (`googleDemandService.ts`) queda opcional y apagado por defecto (`GSC_DEMAND_ENABLED=false`), solo lectura para Argentina, y prioriza como máximo 3 modelos (≤ 20 % del lote) en tandas automáticas de `/api/internal/densify` sin `offset` ni `limit`. Cada precio sigue proviniendo de una tienda verificada. Ver [google-y-brave.md](../google-y-brave.md).
+
 ## 2026-12-17 — Scheduler en GitHub Actions, cuotas anti-inanición y alertas de estancamiento
 - Se eligió `.github/workflows/scheduled-automation.yml` como scheduler principal (repo público = `ubuntu-latest` ilimitado y sin timeout de 30 s ni auto-desactivación a los 25 fallos de `cron-job.org`): `refresh-prices` c/1 h (`15 * * * *`), `discovery` c/6 h (`40 */6 * * *`, 20 tareas/día), `daily-report` `06:05 UTC`. En `cron-job.org` queda solo `health-watch`.
 - `snapshotCurrentPrices` reserva cuotas por tier (`45% hot / 30% comparable / 20% longtail / 5% recovery`) + spillover para evitar inanición, prioriza `+7d` y aplica doble lock anti-solapamiento (Upstash + `ScrapeJob` en PG, `REFRESH_MAX_RUNS_PER_DAY=96`, respuesta `HTTP 200 skipped`).

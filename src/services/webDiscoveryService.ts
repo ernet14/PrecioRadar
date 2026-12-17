@@ -1,5 +1,6 @@
 import { acquireCronRunGuard } from "@/lib/cronRunGuard";
 import { getPrismaClient } from "@/lib/prisma";
+import { productSearchTerms } from "@/lib/productSearchEngines";
 import { publicTerms } from "@/lib/searchTerms";
 import { merchantPage } from "@/lib/webStores";
 import { isBlockedHost } from "@/lib/utils/input";
@@ -72,7 +73,7 @@ export async function discoverWeb(query: string, seed?: ProviderProduct) {
   if (terms.length < 3 || process.env.WEB_DISCOVERY_DISABLED === "true") return { products: [], links: [] };
   const [products, links] = await Promise.all([
     compareMerchantPages(terms, hardwareStores(terms).filter(provider => provider.name !== seed?.storeSlug)),
-    webLinks(terms).catch(() => []),
+    productSearchTerms(query) ? webLinks(terms).catch(() => []) : [],
   ]);
   const known = new Set([...products, ...(seed ? [seed] : [])].map(p => p.productUrl));
   const candidates = links.filter(link => !known.has(link.url) &&

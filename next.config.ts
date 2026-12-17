@@ -68,6 +68,21 @@ const securityHeaders = [
   { key: "Content-Security-Policy", value: contentSecurityPolicy },
 ];
 
+// El elemento de Google sólo se ejecuta en esta página independiente.
+const googleSearchPolicy = [
+  "default-src 'none'",
+  "base-uri 'none'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self' https://www.google.com https://cse.google.com",
+  "script-src https://cse.google.com https://www.google.com https://www.gstatic.com https://clients1.google.com https://www.googleapis.com https://www.google.com.ar https://www.googleadservices.com https://*.googlesyndication.com",
+  "connect-src https://*.google.com https://*.google.com.ar https://*.googleapis.com https://*.gstatic.com https://*.googlesyndication.com",
+  "style-src 'unsafe-inline' https://*.google.com https://*.googleapis.com https://*.gstatic.com",
+  "img-src https: data:",
+  "font-src https://*.gstatic.com",
+  "frame-src https://*.google.com https://*.google.com.ar https://*.googlesyndication.com https://*.doubleclick.net",
+].join("; ");
+
 const noIndexHeaders = [
   {
     key: "X-Robots-Tag",
@@ -81,6 +96,14 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: securityHeaders,
+      },
+      {
+        source: "/buscar/google",
+        headers: [
+          { key: "Content-Security-Policy", value: googleSearchPolicy },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
       },
       {
         source: "/api/:path*",

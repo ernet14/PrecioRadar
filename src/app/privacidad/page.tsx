@@ -33,6 +33,7 @@ const sections = [
       "Mostrar productos seguidos, alertas activas y notificaciones en tu dashboard.",
       "Enviar notificaciones por email cuando una alerta de precio se dispara (requiere configuración de alertas).",
       "Podemos enviar el nombre o modelo buscado a tiendas y a Brave Search para encontrar ofertas. Guardamos la ficha, el enlace del comercio, el precio y la fecha para futuras comparaciones. Evitá introducir datos personales en la búsqueda.",
+      "Al elegir Google o Brave, ese buscador recibe los términos del producto y los datos de conexión de tu navegador. Si se habilita Search Console, usamos estadísticas agrupadas de búsquedas en las que apareció PrecioRadar para decidir qué productos revisar. No incorporamos esas consultas al historial de los usuarios.",
       "Mejorar los resultados de búsqueda y detección de categorías mediante análisis agregado y anónimo.",
       "Administrar reportes de problemas en precios, links o información incorrecta.",
       "Cumplir con obligaciones legales aplicables.",

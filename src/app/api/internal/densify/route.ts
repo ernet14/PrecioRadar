@@ -3,6 +3,7 @@ import {
   cronUnauthorizedResponse,
   noStoreHeaders,
 } from "@/lib/cronAuth";
+import { mixGoogleDemand, readGoogleDemand } from "@/services/googleDemandService";
 import { prioritizeSearchDemand, runDensifyBatch } from "@/services/densifyService";
 import {
   ALL_DENSIFY_QUERIES,
@@ -52,7 +53,11 @@ async function handle(request: Request) {
   const offset = parseIntParam(url, "offset") ?? getWeekNumber() * DEFAULT_BATCH;
 
   const rotation = selectRotatingQueries(offset, limit);
-  const queries = url.searchParams.has("offset") ? rotation : await prioritizeSearchDemand(rotation);
+  const manual = url.searchParams.has("offset") || url.searchParams.has("limit");
+  const local = url.searchParams.has("offset") ? rotation : await prioritizeSearchDemand(rotation);
+  const google = manual || local.length < 5 ? null : await readGoogleDemand();
+  const queries = mixGoogleDemand(local, google?.models ?? []);
+  const googleCount = queries.filter((q) => !local.includes(q)).length;
 
   const result = await runDensifyBatch({
     queries,
@@ -65,7 +70,13 @@ async function handle(request: Request) {
     result.status === "database_unavailable" ? 503 : result.status === "error" ? 500 : 200;
 
   return Response.json(
-    { ...result, offset, limit, totalQueries: ALL_DENSIFY_QUERIES.length },
+    {
+      ...result,
+      offset,
+      limit,
+      totalQueries: ALL_DENSIFY_QUERIES.length,
+      googleDemand: { status: google?.status ?? "skipped", included: googleCount },
+    },
     { headers: noStoreHeaders, status: httpStatus },
   );
 }
