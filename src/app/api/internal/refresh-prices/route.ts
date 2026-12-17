@@ -5,6 +5,7 @@ import {
 } from "@/lib/cronAuth";
 import {
   snapshotCurrentPrices,
+  type RefreshMode,
   type RefreshTier,
 } from "@/services/priceSnapshotService";
 import { evaluateAlertsForProducts } from "@/services/alertService";
@@ -29,8 +30,19 @@ async function handleRefreshPrices(request: Request) {
 
   const url = new URL(request.url);
   const tier = parseTier(url.searchParams.get("tier"));
+  const mode: RefreshMode = url.searchParams.get("mode") === "catchup" ? "catchup" : "normal";
   const rawLimit = Number(url.searchParams.get("limit") ?? "");
   const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(500, Math.floor(rawLimit)) : undefined;
+  const rawMaxPerStore = Number(url.searchParams.get("maxPerStore") ?? "");
+  const maxPerStore =
+    Number.isFinite(rawMaxPerStore) && rawMaxPerStore > 0
+      ? Math.min(200, Math.floor(rawMaxPerStore))
+      : undefined;
+  const rawStaleMin = Number(url.searchParams.get("onlyIfStaleMinutes") ?? "");
+  const onlyIfStaleMinutes =
+    Number.isFinite(rawStaleMin) && rawStaleMin > 0
+      ? Math.min(10_080, Math.floor(rawStaleMin))
+      : undefined;
   const rawMaxMs = Number(url.searchParams.get("maxMs") ?? "");
   const maxDurationMs =
     Number.isFinite(rawMaxMs) && rawMaxMs > 0
@@ -38,7 +50,14 @@ async function handleRefreshPrices(request: Request) {
       : undefined;
   const skipCompaction = url.searchParams.get("skipCompaction") === "1";
 
-  const result = await snapshotCurrentPrices({ tier, limit, maxDurationMs });
+  const result = await snapshotCurrentPrices({
+    tier,
+    mode,
+    limit,
+    maxPerStore,
+    onlyIfStaleMinutes,
+    maxDurationMs,
+  });
   const { updatedProductIds = [], ...publicResult } = result;
 
   // Evaluar de inmediato solo las alertas de los productos cuyo precio/stock cambió

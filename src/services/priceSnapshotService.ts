@@ -18,9 +18,15 @@ import { normalizeCategorySlug, isFoodProduct } from "@/data/categories";
 export type RefreshTier = "all" | "hot" | "comparable" | "longtail" | "recovery";
 export type ConcreteRefreshTier = Exclude<RefreshTier, "all">;
 
+export type RefreshMode = "normal" | "catchup";
+
 export type SnapshotOptions = {
   limit?: number;
   tier?: RefreshTier;
+  mode?: RefreshMode;
+  maxPerStore?: number;
+  /** Si el último refresh exitoso (con updated>0 o no_offers) es más reciente que esto, omite sin consumir proveedores ni cupo. */
+  onlyIfStaleMinutes?: number;
   concurrency?: number;
   maxDurationMs?: number;
   bypassLock?: boolean;
@@ -35,7 +41,9 @@ export type SnapshotOptions = {
 export type SnapshotResult = {
   status: "completed" | "database_unavailable" | "error" | "no_offers" | "skipped";
   reason?: string;
+  ageMinutes?: number;
   tier?: RefreshTier;
+  mode?: RefreshMode;
   byTier?: Record<ConcreteRefreshTier, number>;
   processed: number;
   updated: number;
@@ -43,6 +51,7 @@ export type SnapshotResult = {
   outliers: number;
   restocked?: number;
   markedUnavailable?: number;
+  starvedCleared?: number;
   updatedProductsCount?: number;
   /** IDs internos de productos con cambio de precio o reposición (no serializar en respuestas públicas). */
   updatedProductIds?: string[];
@@ -729,6 +738,36 @@ function interleaveByStore<T extends { storeId: string }>(items: T[]): T[] {
   return result;
 }
 
+/**
+ * Limita cuántas ofertas de una misma tienda entran en un único lote para no
+ * disparar bloqueos 403 durante recuperaciones de backlog (p. ej. 2.331 atrasadas).
+ */
+export function applyPerStoreCap<T extends { storeId: string }>(
+  items: T[],
+  maxPerStore: number,
+): T[] {
+  if (!Number.isFinite(maxPerStore) || maxPerStore <= 0) return items;
+  const counts = new Map<string, number>();
+  const out: T[] = [];
+  for (const item of items) {
+    const next = (counts.get(item.storeId) ?? 0) + 1;
+    if (next > maxPerStore) continue;
+    counts.set(item.storeId, next);
+    out.push(item);
+  }
+  return out;
+}
+
+function allocateCatchUpQuotas(limit: number): Record<ConcreteRefreshTier, number> {
+  const safe = Math.max(1, Math.floor(limit));
+  if (safe < 4) return allocateTierQuotas(safe);
+  const recovery = Math.max(1, Math.round(safe * 0.05));
+  const comparable = Math.max(1, Math.round(safe * 0.2));
+  const longtail = Math.max(1, Math.round(safe * 0.3));
+  const hot = Math.max(1, safe - comparable - longtail - recovery);
+  return { hot, comparable, longtail, recovery };
+}
+
 async function queryTierDueIds(
   prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
   storeIds: string[],
@@ -791,7 +830,9 @@ async function queryTierDueIds(
           FROM "ProductOffer" o2
           WHERE o2."productId" = o."productId" AND o2."isDemo" = false AND o2.available = true
         ) >= 2
-      ORDER BY o."lastCheckedAt" ASC NULLS FIRST
+      ORDER BY
+        CASE WHEN o."lastCheckedAt" IS NULL OR o."lastCheckedAt" < ${starvationCutoff} THEN 0 ELSE 1 END,
+        o."lastCheckedAt" ASC NULLS FIRST
       LIMIT ${fetchLimit}
     `;
   } else if (currentTier === "longtail") {
@@ -859,6 +900,7 @@ async function selectDueOfferIds(
   tier: RefreshTier,
   limit: number,
   nowMs: number,
+  mode: RefreshMode = "normal",
 ): Promise<{ ids: string[]; byTier: Record<ConcreteRefreshTier, number> }> {
   const byTier: Record<ConcreteRefreshTier, number> = { hot: 0, comparable: 0, longtail: 0, recovery: 0 };
   if (storeIds.length === 0 || limit <= 0) return { ids: [], byTier };
@@ -870,7 +912,7 @@ async function selectDueOfferIds(
   }
 
   const picked: string[] = [];
-  const quotas = allocateTierQuotas(limit);
+  const quotas = mode === "catchup" ? allocateCatchUpQuotas(limit) : allocateTierQuotas(limit);
   const exhausted = new Set<ConcreteRefreshTier>();
 
   // Pasada 1: cuota reservada garantizada por tier (ningún tier queda relegado).
@@ -896,23 +938,148 @@ async function selectDueOfferIds(
   return { ids: picked, byTier };
 }
 
+/**
+ * Devuelve cuántos minutos pasaron desde el último `refreshPrices` exitoso con avance real
+ * (updated > 0 o processed === 0), o null si nunca corrió.
+ */
+export async function getLastFreshRefreshAgeMinutes(now: Date = new Date()): Promise<number | null> {
+  const prisma = getPrismaClient();
+  if (!prisma) return null;
+  try {
+    const lastFresh = await prisma.scrapeJob.findFirst({
+      where: {
+        action: "refreshPrices",
+        status: { in: ["completed", "no_offers"] },
+        OR: [{ updated: { gt: 0 } }, { processed: 0 }],
+      },
+      orderBy: [{ finishedAt: "desc" }, { startedAt: "desc" }],
+      select: { finishedAt: true, startedAt: true },
+    });
+    const ts = lastFresh?.finishedAt ?? lastFresh?.startedAt ?? null;
+    if (!ts) return null;
+    return Math.max(0, (now.getTime() - ts.getTime()) / 60_000);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Decide si `health-watch` debe disparar un respaldo automático de `refresh-prices`
+ * (solo si la corrida principal falló o se retrasó más de `staleMinutes`, no hay
+ * corrida activa, existen ofertas vencidas y el cooldown del respaldo lo permite).
+ */
+export async function acquireRefreshFallbackPermit(
+  staleMinutes = 90,
+  now: Date = new Date(),
+): Promise<{ trigger: boolean; reason: string; ageMinutes: number | null }> {
+  if (process.env.REFRESH_FALLBACK_DISABLED === "true") {
+    return { trigger: false, reason: "disabled", ageMinutes: null };
+  }
+  const prisma = getPrismaClient();
+  if (!prisma) return { trigger: false, reason: "database_unavailable", ageMinutes: null };
+
+  const staleBefore = new Date(now.getTime() - STALE_REFRESH_LOCK_MS);
+  const running = await prisma.scrapeJob
+    .findFirst({
+      where: { action: "refreshPrices", status: "running", startedAt: { gte: staleBefore } },
+      select: { id: true },
+    })
+    .catch(() => null);
+  if (running) return { trigger: false, reason: "already_running", ageMinutes: 0 };
+
+  const ageMinutes = await getLastFreshRefreshAgeMinutes(now);
+  if (ageMinutes !== null && ageMinutes < staleMinutes) {
+    return { trigger: false, reason: "fresh_enough", ageMinutes: Math.round(ageMinutes) };
+  }
+
+  const overdueBefore = new Date(now.getTime() - 60 * 60_000);
+  const hasDue = await prisma.productOffer
+    .findFirst({
+      where: {
+        isDemo: false,
+        externalId: { not: null },
+        product: { isDemo: false, deletedAt: null },
+        OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lt: overdueBefore } }],
+      },
+      select: { id: true },
+    })
+    .catch(() => null);
+  if (!hasDue) {
+    return {
+      trigger: false,
+      reason: "no_due_offers",
+      ageMinutes: ageMinutes === null ? null : Math.round(ageMinutes),
+    };
+  }
+
+  const permit = await acquireCronRunGuard({
+    enabled: true,
+    jobName: "refresh-prices-fallback",
+    maxRunsPerDay: 24,
+    minIntervalSeconds: 45 * 60,
+    now,
+  });
+  if (!permit.allowed && permit.reason !== "guard_unavailable") {
+    return {
+      trigger: false,
+      reason: permit.reason,
+      ageMinutes: ageMinutes === null ? null : Math.round(ageMinutes),
+    };
+  }
+
+  return {
+    trigger: true,
+    reason: ageMinutes === null ? "never_ran" : "stale",
+    ageMinutes: ageMinutes === null ? null : Math.round(ageMinutes),
+  };
+}
+
 // Llamado por el cron o worker dedicado. Refresca ofertas no-demo por prioridad
 // progresiva con cuotas anti-inanición (hot → comparable → longtail → recovery),
-// lock anti-superposición, intercalado por tienda y tope de tiempo/concurrencia.
+// lock anti-superposición, intercalado por tienda, tope por tienda y tope de tiempo/concurrencia.
 export async function snapshotCurrentPrices(
   options: SnapshotOptions = {},
 ): Promise<SnapshotResult> {
   const prisma = getPrismaClient();
   const tier: RefreshTier = options.tier ?? "all";
+  const mode: RefreshMode = options.mode === "catchup" ? "catchup" : "normal";
   const defaultLimit = Number(process.env.REFRESH_BATCH_LIMIT ?? 120) || 120;
   const limit = Math.min(500, Math.max(1, options.limit ?? defaultLimit));
+  const defaultMaxPerStore =
+    Number(process.env.REFRESH_MAX_PER_STORE ?? "") || (mode === "catchup" ? 25 : 40);
+  const maxPerStore = Math.min(
+    200,
+    Math.max(1, options.maxPerStore ?? defaultMaxPerStore),
+  );
   const defaultConcurrency = Number(process.env.REFRESH_CONCURRENCY ?? 4) || 4;
   const concurrency = Math.min(10, Math.max(1, options.concurrency ?? defaultConcurrency));
   const defaultMaxMs = Number(process.env.REFRESH_MAX_DURATION_MS ?? 45_000) || 45_000;
   const maxDurationMs = Math.min(600_000, Math.max(5_000, options.maxDurationMs ?? defaultMaxMs));
 
   if (!prisma) {
-    return { status: "database_unavailable", tier, processed: 0, updated: 0, errors: 0, outliers: 0 };
+    return { status: "database_unavailable", tier, mode, processed: 0, updated: 0, errors: 0, outliers: 0 };
+  }
+
+  const nowDate = options.now ?? new Date();
+  const now = nowDate.getTime();
+  const starvationThresholdMs = now - 7 * 24 * 3_600_000;
+
+  // Modo respaldo: salir antes de consumir lock/cupo/proveedores si el cron principal está al día.
+  if (options.onlyIfStaleMinutes && options.onlyIfStaleMinutes > 0) {
+    const ageMinutes = await getLastFreshRefreshAgeMinutes(nowDate);
+    if (ageMinutes !== null && ageMinutes < options.onlyIfStaleMinutes) {
+      return {
+        status: "skipped",
+        reason: "fresh_enough",
+        ageMinutes: Math.round(ageMinutes),
+        tier,
+        mode,
+        processed: 0,
+        updated: 0,
+        errors: 0,
+        outliers: 0,
+      };
+    }
   }
 
   const jobStart = Date.now();
@@ -1003,8 +1170,6 @@ export async function snapshotCurrentPrices(
       where: { slug: { in: providerSlugs }, deletedAt: null, active: true, isDemo: false },
     });
     const storeIdToSlug = new Map(stores.map((store) => [store.id, store.slug]));
-    const nowDate = options.now ?? new Date();
-    const now = nowDate.getTime();
     const blockedStoreIds = new Set(
       stores.filter((store) => store.blockedUntil && store.blockedUntil.getTime() > now).map((store) => store.id),
     );
@@ -1014,13 +1179,23 @@ export async function snapshotCurrentPrices(
 
     if (eligibleStoreIds.length === 0) {
       await finalizeJob(prisma, job, jobStart, "no_offers", 0, 0, 0, 0);
-      return { status: "no_offers", tier, processed: 0, updated: 0, errors: 0, outliers: 0 };
+      return { status: "no_offers", tier, mode, processed: 0, updated: 0, errors: 0, outliers: 0 };
     }
 
-    const { ids: dueIds, byTier } = await selectDueOfferIds(prisma, eligibleStoreIds, tier, limit, now);
+    // Pedir un pequeño margen cuando hay varias tiendas para poder aplicar maxPerStore sin perder cupo.
+    const candidateLimit =
+      eligibleStoreIds.length >= 2 ? Math.min(500, Math.ceil(limit * 1.5)) : limit;
+    const { ids: dueIds, byTier } = await selectDueOfferIds(
+      prisma,
+      eligibleStoreIds,
+      tier,
+      candidateLimit,
+      now,
+      mode,
+    );
     if (dueIds.length === 0) {
-      await finalizeJob(prisma, job, jobStart, "no_offers", 0, 0, 0, 0, { tier, byTier });
-      return { status: "no_offers", tier, byTier, processed: 0, updated: 0, errors: 0, outliers: 0 };
+      await finalizeJob(prisma, job, jobStart, "no_offers", 0, 0, 0, 0, { tier, mode, byTier });
+      return { status: "no_offers", tier, mode, byTier, processed: 0, updated: 0, errors: 0, outliers: 0 };
     }
 
     const rawOffers = await prisma.productOffer.findMany({
@@ -1050,8 +1225,11 @@ export async function snapshotCurrentPrices(
       ...alertRows.map((r) => r.productId),
     ]);
     const watchedOffers = rawOffers.filter((o) => watchedProductIds.has(o.productId));
-    const regularOffers = rawOffers.filter((o) => !watchedProductIds.has(o.productId));
-    const offers = [...interleaveByStore(watchedOffers), ...interleaveByStore(regularOffers)];
+    const regularOffers = applyPerStoreCap(
+      interleaveByStore(rawOffers.filter((o) => !watchedProductIds.has(o.productId))),
+      maxPerStore,
+    );
+    const offers = [...interleaveByStore(watchedOffers), ...regularOffers].slice(0, limit);
 
     let processed = 0;
     let updated = 0;
@@ -1059,6 +1237,7 @@ export async function snapshotCurrentPrices(
     let outliers = 0;
     let restocked = 0;
     let markedUnavailable = 0;
+    let starvedCleared = 0;
     let stoppedByBudget = false;
     const updatedProductIds = new Set<string>();
     const unchangedDayStart = new Date(
@@ -1120,6 +1299,8 @@ export async function snapshotCurrentPrices(
             continue;
           }
 
+          const wasStarved =
+            !offer.lastCheckedAt || offer.lastCheckedAt.getTime() < starvationThresholdMs;
           if (!currentPrice.available) {
             await prisma.productOffer.update({
               where: { id: offer.id },
@@ -1132,6 +1313,7 @@ export async function snapshotCurrentPrices(
             });
             updated += 1;
             markedUnavailable += 1;
+            if (wasStarved) starvedCleared += 1;
             continue;
           }
 
@@ -1210,6 +1392,7 @@ export async function snapshotCurrentPrices(
           }
 
           if (wasUnavailable) restocked += 1;
+          if (wasStarved) starvedCleared += 1;
           if (priceChanged || wasUnavailable) updatedProductIds.add(offer.productId);
           updated += 1;
         } catch (error) {
@@ -1245,18 +1428,22 @@ export async function snapshotCurrentPrices(
     const updatedProductIdList = Array.from(updatedProductIds);
     await finalizeJob(prisma, job, jobStart, "completed", processed, updated, errors, outliers, {
       tier,
+      mode,
       byTier,
       limit,
+      maxPerStore,
       concurrency,
       stoppedByBudget,
       restocked,
       markedUnavailable,
+      starvedCleared,
       updatedProductsCount: updatedProductIdList.length,
     });
 
     return {
       status: "completed",
       tier,
+      mode,
       byTier,
       processed,
       updated,
@@ -1264,6 +1451,7 @@ export async function snapshotCurrentPrices(
       outliers,
       restocked,
       markedUnavailable,
+      starvedCleared,
       updatedProductsCount: updatedProductIdList.length,
       updatedProductIds: updatedProductIdList,
       stoppedByBudget,
