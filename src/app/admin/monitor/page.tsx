@@ -10,6 +10,10 @@ import {
 } from "@/services/monitorService";
 import { computePriceIndex, type PriceIndexResult } from "@/services/priceIndexService";
 import {
+  formatDollarSourceLabel,
+  formatDollarSourceShort,
+} from "@/services/bnaDollarService";
+import {
   computeBnaDataRadar,
   listDataRadarSnapshots,
   type DataRadarResult,
@@ -316,7 +320,7 @@ function DataRadarTotalTrendCard({ snapshots }: { snapshots: DataRadarSnapshotSu
         <div>
           <h2 className="text-base font-semibold text-slate-950">Tendencia scope total</h2>
           <p className="mt-1 text-xs text-slate-500">
-            Evolución diaria guardada por el cron: índice total y beta lag 0 contra BNA venta.
+            Evolución diaria guardada por el cron: índice total y beta lag 0 contra dólar oficial venta (BNA o respaldo).
           </p>
         </div>
         <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700">
@@ -360,7 +364,7 @@ function DataRadarSnapshotsCard({ snapshots }: { snapshots: DataRadarSnapshotSum
         <div>
           <h2 className="text-base font-semibold text-slate-950">Historial radar dólar</h2>
           <p className="mt-1 text-xs text-slate-500">
-            Snapshots guardados por el cron interno. Fuente BNA venta; uso interno hasta 30+ días.
+            Snapshots guardados por el cron interno (BNA venta o respaldo dólar oficial); uso interno hasta 30+ días.
           </p>
         </div>
         <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700">
@@ -415,6 +419,7 @@ function DataRadarSnapshotsCard({ snapshots }: { snapshots: DataRadarSnapshotSum
                   </td>
                   <td className="border-b border-slate-100 px-3 py-2 text-slate-700">
                     {snapshot.fxRates} cot. {snapshot.fxCarried > 0 ? `· cf ${snapshot.fxCarried}` : ""}
+                    {snapshot.fxRates > 0 ? ` · ${formatDollarSourceShort(snapshot.source)}` : ""}
                   </td>
                 </tr>
               ))}
@@ -559,13 +564,13 @@ function BnaRadarCard({ radar }: { radar: DataRadarResult | null }) {
         </span>
       </div>
       <p className="mt-1 text-xs text-slate-500">
-        Fuente: Banco Nación venta. Serie {radar.from}..{radar.to}; {radar.fx.rates.length} cotizaciones.
+        Fuente: {formatDollarSourceLabel(radar.fx.actualSource ?? radar.source)}. Serie {radar.from}..{radar.to}; {radar.fx.rates.length} cotizaciones.
         {radar.fx.carried > 0 ? ` ${radar.fx.carried} día(s) completado(s) por carry-forward.` : ""}
       </p>
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        <StatTile label="Precio vs BNA (lag 0)" value={fmtSigned(primary?.beta ?? null)} tone="neutral" />
+        <StatTile label="Precio vs FX (lag 0)" value={fmtSigned(primary?.beta ?? null)} tone="neutral" />
         <StatTile label="Cambio precio" value={fmtSigned(primary?.priceChangePct ?? null, "%")} tone="neutral" />
-        <StatTile label="Cambio BNA" value={fmtSigned(primary?.fxChangePct ?? null, "%")} tone="neutral" />
+        <StatTile label={radar.source === "bna" ? "Cambio BNA" : "Cambio dólar oficial"} value={fmtSigned(primary?.fxChangePct ?? null, "%")} tone="neutral" />
       </div>
       <div className="mt-4 space-y-2">
         {radar.passThrough.lags.map((lag) => (

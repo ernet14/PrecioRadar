@@ -68,6 +68,12 @@ function getAdminEmailAllowlist(): string[] {
     .filter(Boolean);
 }
 
+export function isAdminEmail(email: string | null | undefined): boolean {
+  const allowlist = getAdminEmailAllowlist();
+  if (allowlist.length === 0 || !email) return false;
+  return allowlist.includes(email.trim().toLowerCase());
+}
+
 export function isAdmin(user: SupabaseUser | null): boolean {
   if (!user) return false;
 

@@ -1,16 +1,65 @@
+export type DollarRateSource =
+  | "bna"
+  | "argentinadatos-oficial"
+  | "dolarapi-oficial";
+
+export type DollarSeriesSource =
+  | DollarRateSource
+  | "argentinadatos+dolarapi-oficial"
+  | "none";
+
+export const OFFICIAL_DOLLAR_SNAPSHOT_SOURCES = [
+  "bna",
+  "argentinadatos-oficial",
+  "dolarapi-oficial",
+  "argentinadatos+dolarapi-oficial",
+] as const;
+
+export function formatDollarSourceLabel(source: string | null | undefined): string {
+  switch (source) {
+    case "bna":
+      return "Banco Nación (BNA) venta";
+    case "argentinadatos-oficial":
+      return "Dólar oficial venta (ArgentinaDatos, respaldo)";
+    case "dolarapi-oficial":
+      return "Dólar oficial venta (DolarApi, respaldo)";
+    case "argentinadatos+dolarapi-oficial":
+      return "Dólar oficial venta (ArgentinaDatos + DolarApi, respaldo)";
+    case "none":
+      return "Sin cotizaciones disponibles";
+    default:
+      return source || "Fuente desconocida";
+  }
+}
+
+export function formatDollarSourceShort(source: string | null | undefined): string {
+  switch (source) {
+    case "bna":
+      return "BNA";
+    case "argentinadatos-oficial":
+      return "ArgentinaDatos";
+    case "dolarapi-oficial":
+      return "DolarApi";
+    case "argentinadatos+dolarapi-oficial":
+      return "ArgDatos+DolarApi";
+    default:
+      return source || "—";
+  }
+}
+
 export type BnaDollarRate = {
   buy: number;
   date: string; // YYYY-MM-DD
   sell: number;
-  source: "bna";
+  source: DollarRateSource;
 };
 
 export type BnaDollarSeriesResult = {
   carried: number;
   missing: string[];
   rates: BnaDollarRate[];
-  /** Fuente efectiva usada para la serie (informativo; `DataRadarSnapshot` conserva key `bna`). */
-  actualSource?: "bna" | "argentinadatos-oficial" | "none";
+  /** Fuente real efectiva usada para la serie. */
+  actualSource?: DollarSeriesSource;
 };
 
 const BNA_HISTORICAL_URL = "https://www.bna.com.ar/Cotizador/HistoricoPrincipales";
@@ -100,7 +149,7 @@ function buildSeriesFromMap(
   byDate: Map<string, BnaDollarRate>,
   seedRate: BnaDollarRate | null,
   carryForward: boolean,
-  actualSource: "bna" | "argentinadatos-oficial" | "none",
+  actualSource: DollarSeriesSource,
 ): BnaDollarSeriesResult {
   const rates: BnaDollarRate[] = [];
   const missing: string[] = [];
@@ -132,6 +181,8 @@ async function fetchOfficialFallbackSeries(
   const byDate = new Map<string, BnaDollarRate>();
   let seedRate: BnaDollarRate | null = null;
   let seedDate = "";
+  let usedArgentinaDatos = false;
+  let usedDolarApi = false;
 
   try {
     const res = await fetch(ARGENTINADATOS_OFICIAL_URL, {
@@ -151,10 +202,11 @@ async function fetchOfficialFallbackSeries(
           if (date < from) {
             if (date > seedDate) {
               seedDate = date;
-              seedRate = { buy, date, sell, source: "bna" };
+              seedRate = { buy, date, sell, source: "argentinadatos-oficial" };
             }
           } else if (date <= to) {
-            byDate.set(date, { buy, date, sell, source: "bna" });
+            byDate.set(date, { buy, date, sell, source: "argentinadatos-oficial" });
+            usedArgentinaDatos = true;
           }
         }
       }
@@ -178,7 +230,8 @@ async function fetchOfficialFallbackSeries(
         const updatedDate =
           typeof row?.fechaActualizacion === "string" ? row.fechaActualizacion.slice(0, 10) : "";
         if (buy > 0 && sell > 0 && updatedDate === to) {
-          byDate.set(to, { buy, date: to, sell, source: "bna" });
+          byDate.set(to, { buy, date: to, sell, source: "dolarapi-oficial" });
+          usedDolarApi = true;
         }
       }
     } catch {
@@ -186,14 +239,22 @@ async function fetchOfficialFallbackSeries(
     }
   }
 
-  const hasData = byDate.size > 0 || seedRate !== null;
-  return buildSeriesFromMap(
-    dates,
-    byDate,
-    seedRate,
-    carryForward,
-    hasData ? "argentinadatos-oficial" : "none",
-  );
+  const series = buildSeriesFromMap(dates, byDate, seedRate, carryForward, "none");
+  const fromArg =
+    usedArgentinaDatos ||
+    series.rates.some((r) => r.source === "argentinadatos-oficial");
+  const fromDolarApi =
+    usedDolarApi ||
+    series.rates.some((r) => r.source === "dolarapi-oficial");
+  series.actualSource =
+    fromArg && fromDolarApi
+      ? "argentinadatos+dolarapi-oficial"
+      : fromArg
+        ? "argentinadatos-oficial"
+        : fromDolarApi
+          ? "dolarapi-oficial"
+          : "none";
+  return series;
 }
 
 export async function fetchBnaDollarSeries(

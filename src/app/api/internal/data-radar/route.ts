@@ -115,6 +115,7 @@ async function handleDataRadar(request: Request) {
       durationMs,
       route: "api/internal/data-radar",
       metadata: {
+        fxSource: result.fxSource ?? result.source,
         job: JOB_NAME,
         processed: result.scopes.length,
         rowsRead: result.rowsRead,
@@ -127,6 +128,7 @@ async function handleDataRadar(request: Request) {
     return jsonWithApproximateSize(
       {
         durationMs,
+        fxSource: result.fxSource ?? result.source,
         job: JOB_NAME,
         processed: result.scopes.length,
         readiness: phase3Readiness.status,

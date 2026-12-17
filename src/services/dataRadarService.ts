@@ -1,7 +1,12 @@
 import { mvpCategoryDescriptors } from "@/data/categories";
 import { logger } from "@/lib/logger";
 import { getPrismaClient } from "@/lib/prisma";
-import { fetchBnaDollarSeries, type BnaDollarSeriesResult } from "@/services/bnaDollarService";
+import {
+  fetchBnaDollarSeries,
+  OFFICIAL_DOLLAR_SNAPSHOT_SOURCES,
+  type BnaDollarSeriesResult,
+  type DollarSeriesSource,
+} from "@/services/bnaDollarService";
 import { computePassThrough, type PassThroughResult } from "@/services/passThroughService";
 import {
   computePriceIndexes,
@@ -17,7 +22,7 @@ export type DataRadarResult = {
   from: string;
   lags: number[];
   passThrough: PassThroughResult;
-  source: "bna";
+  source: DollarSeriesSource;
   to: string;
 };
 
@@ -32,7 +37,8 @@ export type DataRadarRunResult = {
   generatedAt: string;
   rowsRead: number;
   scopes: DataRadarScopeResult[];
-  source: "bna";
+  source: Exclude<DollarSeriesSource, "none">;
+  fxSource?: DollarSeriesSource;
   status:
     | "ready"
     | "no_fx_data"
@@ -149,7 +155,7 @@ function computeBnaDataRadarWithFx(
     from,
     lags,
     passThrough,
-    source: "bna",
+    source: fx.actualSource ?? (fx.rates.length > 0 ? fx.rates[0].source : "none"),
     to: priceIndex.latestDate,
   };
 }
@@ -227,6 +233,10 @@ export async function runBnaDataRadar(opts?: { lags?: number[] }): Promise<DataR
   const to = maxIsoDate(active.map((scope) => scope.index.latestDate!));
   const fx = await fetchBnaDollarSeries(from, to, { carryForward: true });
   const status = fx.rates.length > 0 ? "ready" : "no_fx_data";
+  const actualFxSource: DollarSeriesSource =
+    fx.actualSource ?? (fx.rates.length > 0 ? fx.rates[0].source : "none");
+  const snapshotSource: Exclude<DollarSeriesSource, "none"> =
+    actualFxSource === "none" ? "bna" : actualFxSource;
 
   return {
     generatedAt: new Date().toISOString(),
@@ -235,7 +245,8 @@ export async function runBnaDataRadar(opts?: { lags?: number[] }): Promise<DataR
       ...scope,
       radar: computeBnaDataRadarWithFx(scope.index, fx, from, lags),
     })),
-    source: "bna",
+    source: snapshotSource,
+    fxSource: actualFxSource,
     status,
     truncated: batch.truncated,
   };
@@ -304,6 +315,7 @@ export async function persistBnaDataRadarSnapshots(
     const lag0 = scope.radar?.passThrough.lags.find((lag) => lag.lagDays === 0);
     const status = scopeStatus(scope);
     const payload = JSON.stringify({
+      fxSource: run.fxSource ?? run.source,
       generatedAt: run.generatedAt,
       runStatus: run.status,
       scope,
@@ -392,9 +404,14 @@ export async function listDataRadarSnapshots(opts?: {
 
   try {
     const rows = await prisma.dataRadarSnapshot.findMany({
-      orderBy: [{ snapshotDate: "desc" }, { scope: "asc" }],
+      orderBy: [{ snapshotDate: "desc" }, { generatedAt: "desc" }, { scope: "asc" }],
       take: opts?.limit ?? 36,
-      where: { source: opts?.source ?? "bna", ...(opts?.scope ? { scope: opts.scope } : {}) },
+      where: {
+        source: opts?.source
+          ? opts.source
+          : { in: [...OFFICIAL_DOLLAR_SNAPSHOT_SOURCES] },
+        ...(opts?.scope ? { scope: opts.scope } : {}),
+      },
     });
 
     return rows.map((row) => ({
@@ -483,8 +500,9 @@ export async function getPublicPriceIndexState(
                  "priceDays" AS price_days,
                  NULL::jsonb AS price_index
           FROM "DataRadarSnapshot"
-          WHERE "source" = 'bna' AND "scope" = ${scope}
-          ORDER BY "snapshotDate" DESC
+          WHERE "source" IN ('bna', 'argentinadatos-oficial', 'dolarapi-oficial', 'argentinadatos+dolarapi-oficial')
+            AND "scope" = ${scope}
+          ORDER BY "snapshotDate" DESC, "generatedAt" DESC
           LIMIT 1`,
         prisma.$queryRaw<PersistedIndexSnapshotRow[]>`
           SELECT "snapshotDate" AS snapshot_date,
@@ -493,8 +511,10 @@ export async function getPublicPriceIndexState(
                  "priceDays" AS price_days,
                  "payload"->'scope'->'index' AS price_index
           FROM "DataRadarSnapshot"
-          WHERE "source" = 'bna' AND "scope" = ${scope} AND "priceDays" > 0
-          ORDER BY "snapshotDate" DESC
+          WHERE "source" IN ('bna', 'argentinadatos-oficial', 'dolarapi-oficial', 'argentinadatos+dolarapi-oficial')
+            AND "scope" = ${scope}
+            AND "priceDays" > 0
+          ORDER BY "snapshotDate" DESC, "generatedAt" DESC
           LIMIT 1`,
       ]);
       latestAny = anyRows[0] ?? null;

@@ -8,7 +8,11 @@ import {
   getPercentageDropFromMaxPrice,
 } from "../src/services/alertService";
 import { fetchBankPromoText } from "../src/services/bankPromoFetcher";
-import { fetchBnaDollarSeries } from "../src/services/bnaDollarService";
+import { POST as postAdminTestNotification } from "../src/app/api/admin/test-notification/route";
+import {
+  fetchBnaDollarSeries,
+  formatDollarSourceLabel,
+} from "../src/services/bnaDollarService";
 import { sendAlertFulfilledEmail } from "../src/services/emailService";
 import {
   evaluateAutomationHealth,
@@ -303,14 +307,95 @@ test("fetchBnaDollarSeries corta tras <= 3 sondeos vacíos y usa argentinadatos 
   assert.ok(bnaCalls <= 3, `expected <= 3 BNA probes, got ${bnaCalls}`);
   assert.equal(argCalls, 1);
   assert.equal(dolarApiCalls, 1);
-  assert.equal(series.actualSource, "argentinadatos-oficial");
+  assert.equal(series.actualSource, "argentinadatos+dolarapi-oficial");
   assert.equal(series.missing.length, 0);
   assert.equal(series.rates.length, 30);
   assert.equal(series.rates[0].date, "2026-12-05");
   assert.equal(series.rates[0].sell, 1550);
-  assert.equal(series.rates[0].source, "bna");
+  assert.equal(series.rates[0].source, "argentinadatos-oficial");
   assert.equal(series.rates[series.rates.length - 1].sell, 1650);
+  assert.equal(series.rates[series.rates.length - 1].source, "dolarapi-oficial");
+  assert.match(formatDollarSourceLabel(series.actualSource), /ArgentinaDatos \+ DolarApi/i);
+  assert.match(formatDollarSourceLabel("bna"), /Banco Nación/i);
   assert.ok(series.carried > 0);
+});
+
+test("fetchBnaDollarSeries identifica fuente individual cuando solo responde ArgentinaDatos o DolarApi", async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("bna.com.ar")) return new Response("<html>sin tabla</html>", { status: 200 });
+    if (url.includes("api.argentinadatos.com")) {
+      return new Response(JSON.stringify([{ fecha: "2026-12-16", compra: 1595, venta: 1645 }]), { status: 200 });
+    }
+    return new Response("down", { status: 503 });
+  }) as typeof fetch;
+
+  const onlyArg = await fetchBnaDollarSeries("2026-12-16", "2026-12-16");
+  assert.equal(onlyArg.actualSource, "argentinadatos-oficial");
+  assert.equal(onlyArg.rates[0].source, "argentinadatos-oficial");
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("dolarapi.com")) {
+      return new Response(JSON.stringify({ compra: 1600, venta: 1650, fechaActualizacion: "2026-12-17T14:00:00Z" }), { status: 200 });
+    }
+    return new Response("down", { status: 503 });
+  }) as typeof fetch;
+
+  const onlyDolarApi = await fetchBnaDollarSeries("2026-12-17", "2026-12-17");
+  assert.equal(onlyDolarApi.actualSource, "dolarapi-oficial");
+  assert.equal(onlyDolarApi.rates[0].source, "dolarapi-oficial");
+});
+
+test("POST /api/admin/test-notification rechaza sin auth, secreto inválido, userId inválido o sin DB", async () => {
+  const prevCron = process.env.CRON_SECRET;
+  const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevSupaKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  try {
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    delete process.env.DATABASE_URL;
+    delete process.env.DIRECT_URL;
+    process.env.CRON_SECRET = "test-secret-xyz";
+
+    const noAuth = await postAdminTestNotification(
+      new Request("https://www.precio-radar.com/api/admin/test-notification", { method: "POST" }),
+    );
+    assert.equal(noAuth.status, 401);
+
+    const badSecret = await postAdminTestNotification(
+      new Request("https://www.precio-radar.com/api/admin/test-notification", {
+        method: "POST",
+        headers: { "x-cron-secret": "wrong" },
+      }),
+    );
+    assert.equal(badSecret.status, 401);
+
+    const badUuid = await postAdminTestNotification(
+      new Request("https://www.precio-radar.com/api/admin/test-notification", {
+        method: "POST",
+        headers: { "x-cron-secret": "test-secret-xyz", "content-type": "application/json" },
+        body: JSON.stringify({ userId: "not-a-uuid" }),
+      }),
+    );
+    assert.equal(badUuid.status, 400);
+
+    const noDb = await postAdminTestNotification(
+      new Request("https://www.precio-radar.com/api/admin/test-notification", {
+        method: "POST",
+        headers: { "x-cron-secret": "test-secret-xyz", "content-type": "application/json" },
+        body: JSON.stringify({ userId: "00000000-0000-0000-0000-000000000001" }),
+      }),
+    );
+    assert.equal(noDb.status, 503);
+  } finally {
+    if (prevCron === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = prevCron;
+    if (prevSupaUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
+    if (prevSupaKey === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    else process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = prevSupaKey;
+  }
 });
 
 test("fetchBankPromoText acepta text/markdown en hosts permitidos", async () => {
