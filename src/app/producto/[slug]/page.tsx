@@ -1,10 +1,10 @@
 import { cache, type CSSProperties } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import type { Metadata } from "next";
 import { Container } from "@/components/layout/Container";
 import { AlertFeedback } from "@/components/alerts/AlertFeedback";
 import { CreateAlertPanel } from "@/components/product/CreateAlertPanel";
+import { OfferPriceMeta } from "@/components/product/OfferPriceMeta";
 import { PriceHistoryChart } from "@/components/product/PriceHistoryChart";
 import { ReportFeedback } from "@/components/product/ReportFeedback";
 import { ReportProblemForm } from "@/components/product/ReportProblemForm";
@@ -22,10 +22,12 @@ import {
 } from "@/services/reviewService";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
+import { SafeProductImage } from "@/components/ui/SafeProductImage";
 import { OutboundOfferLink } from "@/components/analytics/OutboundOfferLink";
 import { TrackOnMount } from "@/components/analytics/TrackOnMount";
 import { ShareButton } from "@/components/product/ShareButton";
 import { PushToggle } from "@/components/pwa/PushToggle";
+import { computeEquivalentSavings } from "@/lib/pricing";
 import { formatCurrencyARS, formatDate, slugify } from "@/lib/utils";
 import { getCurrentUser } from "@/lib/supabase/auth";
 import { buildOfferClickHref } from "@/services/clickTrackingService";
@@ -67,7 +69,7 @@ type ProductoPageProps = {
 };
 
 const offerGridStyle = {
-  "--offer-grid": "minmax(220px, 1fr) 125px 110px 120px 150px",
+  "--offer-grid": "minmax(200px, 1fr) 175px 100px 115px 145px",
 } as CSSProperties;
 
 const loadProductDetail = cache((slug: string) =>
@@ -155,13 +157,11 @@ function ProductImage({
 
   return (
     <div className={isLarge ? "relative aspect-square" : "relative h-28 w-full"}>
-      <Image
-        src={imageUrl}
+      <SafeProductImage
         alt={name}
-        fill
-        sizes={isLarge ? "(max-width: 768px) 100vw, 400px" : "112px"}
-        className="rounded-lg object-contain"
-        priority={isLarge}
+        className="rounded-lg"
+        fallbackClassName="rounded-lg bg-slate-100"
+        src={imageUrl}
       />
     </div>
   );
@@ -394,6 +394,11 @@ function OfferRow({
           <p className="mt-1 line-clamp-2 text-xs font-medium leading-5 text-slate-500">
             {offer.title}
           </p>
+          {typeof offer.matchConfidence === "number" && offer.matchConfidence < 95 ? (
+            <p className="mt-0.5 text-[11px] font-medium text-indigo-700">
+              Coincidencia estimada: {offer.matchConfidence}%
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -401,9 +406,22 @@ function OfferRow({
         <p className="text-xs font-semibold uppercase tracking-normal text-slate-500 lg:hidden">
           Precio
         </p>
-        <p className="text-2xl font-semibold leading-tight text-slate-950">
-          {formatCurrencyARS(offer.price)}
-        </p>
+        <OfferPriceMeta
+          align="right"
+          cashPrice={offer.cashPrice}
+          compact
+          condition={offer.condition}
+          freeShipping={offer.freeShipping}
+          installmentAmount={offer.installmentAmount}
+          installmentsCount={offer.installmentsCount}
+          installmentsInterestFree={offer.installmentsInterestFree}
+          listPrice={offer.listPrice}
+          price={offer.price}
+          priceVerified={offer.priceVerified}
+          shippingCost={offer.shippingCost}
+          totalFinancedPrice={offer.totalFinancedPrice}
+          transferPrice={offer.transferPrice}
+        />
       </div>
 
       <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 lg:border-0 lg:bg-transparent lg:px-0 lg:py-0">
@@ -525,6 +543,17 @@ export default async function ProductoPage({
   const reviewStatus = getQueryValue(queryParams.review);
 
   const storeCount = new Set(product.offers.filter(o => o.available).map(o => o.storeSlug)).size;
+  const equivalentSavings = computeEquivalentSavings(
+    product.offers.map((o) => ({
+      storeSlug: o.storeSlug,
+      storeName: o.storeName,
+      price: o.price,
+      listPrice: o.listPrice,
+      cashPrice: o.cashPrice,
+      transferPrice: o.transferPrice,
+      available: o.available,
+    })),
+  );
   const jsonLd = buildProductJsonLd(product, { summary: reviewSummary, reviews });
 
   return (
@@ -642,6 +671,31 @@ export default async function ProductoPage({
                 <p className="mt-2 text-5xl font-semibold leading-tight text-slate-950">
                   {formatCurrencyARS(product.bestOffer.price)}
                 </p>
+                <div className="mt-2">
+                  <OfferPriceMeta
+                    align="left"
+                    cashPrice={product.bestOffer.cashPrice}
+                    compact
+                    condition={product.bestOffer.condition}
+                    freeShipping={product.bestOffer.freeShipping}
+                    hideMainPrice
+                    installmentAmount={product.bestOffer.installmentAmount}
+                    installmentsCount={product.bestOffer.installmentsCount}
+                    installmentsInterestFree={product.bestOffer.installmentsInterestFree}
+                    listPrice={product.bestOffer.listPrice}
+                    price={product.bestOffer.price}
+                    priceVerified={product.bestOffer.priceVerified}
+                    shippingCost={product.bestOffer.shippingCost}
+                    totalFinancedPrice={product.bestOffer.totalFinancedPrice}
+                    transferPrice={product.bestOffer.transferPrice}
+                  />
+                </div>
+                {equivalentSavings ? (
+                  <p className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+                    Ahorrás {formatCurrencyARS(equivalentSavings.amount)} ({equivalentSavings.percentage}%) en{" "}
+                    {equivalentSavings.basisLabel} frente a {equivalentSavings.comparedStoreName}
+                  </p>
+                ) : null}
                 <p className="mt-3 text-sm font-semibold text-slate-700">
                   Mejor oferta en {product.bestOffer.storeName}
                 </p>

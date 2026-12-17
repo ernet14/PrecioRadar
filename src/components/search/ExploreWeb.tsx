@@ -8,11 +8,32 @@ export function ExploreWeb({ result }: { result: SearchResult }) {
     { label: "Mercado Libre", url: "https://listado.mercadolibre.com.ar/" + encodeURIComponent(query.replaceAll(" ", "-")) },
     { label: "Buscar en la web", url: "https://www.google.com/search?q=" + encodeURIComponent(query + " precio Argentina") },
   ];
-  if (/\b(?:rtx|gtx|ryzen|gpu|geforce|radeon|procesador|ssd|notebook|gamer)\d*\b/.test(query)) {
-    for (const [label, domain] of [["Compra Gamer", "compragamer.com"], ["FullH4rd", "fullh4rd.com.ar"],
-      ["Venex", "venex.com.ar"], ["Maximus", "maximus.com.ar"]]) {
-      sites.push({ label: label + " en Google",
-        url: "https://www.google.com/search?q=" + encodeURIComponent("site:" + domain + " " + query) });
+  if (/\b(?:rtx|gtx|ryzen|intel|gpu|geforce|radeon|procesador|ssd|nvme|notebook|gamer|ram|ddr[45]|mother|monitor)\d*\b/i.test(query)) {
+    for (const [label, domain] of [
+      ["Compra Gamer", "compragamer.com"],
+      ["FullH4rd", "fullh4rd.com.ar"],
+      ["Venex", "venex.com.ar"],
+      ["Maximus", "maximus.com.ar"],
+      ["Gaming City", "gamingcity.com.ar"],
+      ["Dexus", "dexus.com.ar"],
+      ["Logg", "logg.com.ar"],
+      ["HyperGaming", "hypergaming.com.ar"],
+    ]) {
+      sites.push({
+        label: label + " en Google",
+        url: "https://www.google.com/search?q=" + encodeURIComponent("site:" + domain + " " + query),
+      });
+    }
+  } else if (/\b(?:heladera|lavarropas|aire|tv|smart|microondas|cocina|celular|samsung|iphone|motorola|taladro|amoladora|herramienta)\b/i.test(query)) {
+    for (const [label, domain] of [
+      ["Frávega", "fravega.com"],
+      ["Musimundo", "musimundo.com"],
+      ["Sodimac", "sodimac.com.ar"],
+    ]) {
+      sites.push({
+        label: label + " en Google",
+        url: "https://www.google.com/search?q=" + encodeURIComponent("site:" + domain + " " + query),
+      });
     }
   }
   const links = result.webLinks ?? [];

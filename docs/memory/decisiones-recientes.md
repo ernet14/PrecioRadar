@@ -4,6 +4,11 @@
 > proyecto versionado en el repo (distinto de la memoria cross-sesión del agente, que vive
 > fuera del repo).
 
+## 2026-12-17 — Motor de búsqueda v2, 72 tiendas activas, aprendizaje y alertas DB-down
+- Se registró una arquitectura modular (`VTEX`, `WooCommerce Store API`, `Shopify`, `Tiendanube`, `Schema.org`) en `src/providers/stores/registry.ts` (72 activas, 11 parciales, 5 bloqueadas, 2 `robots_blocked`) con enrutamiento por vertical (`catalog` → `core` → `all`) para no bloquear búsquedas.
+- Migración aditiva `20261217000000_search_engine_v2`: suma desglose de precios/cuotas, `matchConfidence`, `SearchSynonym`, `DiscoveredMerchant` y cola `DiscoveryJob` (gateada por `DISCOVERY_QUEUE_ENABLED="false"`). Ver `docs/tiendas-compatibilidad.md` y `docs/arquitectura-escala-50k.md`.
+- `health-watch` y `daily-report` ahora evalúan `SELECT 1` antes de tablas dependientes, usan `Promise.allSettled`, dedupe fallback (Upstash/memoria) y devuelven HTTP `503` si Postgres falla.
+
 ## 2026-12-16 — Búsquedas que amplían el catálogo (integración PrecioRadar-buscador)
 - Sólo se incorporan ofertas de fuentes verificadas. Los enlaces web quedan separados y se reutilizan capturas de hasta 24 h sin alterar su fecha.
 - La tanda semanal prioriza hasta tres modelos repetidos. Activación y límites en [Búsqueda web](../busqueda-web.md).

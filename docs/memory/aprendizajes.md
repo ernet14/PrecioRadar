@@ -2,6 +2,10 @@
 
 > Cosas no obvias aprendidas trabajando en el proyecto, para no re-descubrirlas.
 
+- `health-watch` no alertó la caída del 7/9 porque `Promise.all` llamaba `checkProviders`/`checkCronAndJobs` sin `try/catch` en paralelo con `checkDatabase`, abortando antes de enviar mail, y la ruta respondía siempre HTTP `200`.
+- En el sondeo de ~176 tiendas AR (`2026-12-16`), `megatone.net` (`Disallow: /`) y `sporting.com.ar` (bloquea `/api/catalog_system`) restringen rastreo por `robots.txt`; `valenziana.com`, `volcom.com.ar` y `deffo.com.ar` bloquean búsqueda pero permiten lectura directa/catálogo; `fravega.com` bloquea IPs de datacenter US (requiere worker AR).
+- `SafeProductImage` (`<img>` con `referrerPolicy="no-referrer"` y fallback) evita errores 500 de `next/image` cuando una tienda integrada sirve imágenes desde un subdominio CDN nuevo y contiene el costo de Image Optimization hacia 50k productos.
+
 - OnCity agrega sufijos `-<RAM>-<SSD>` al campo `ean` (p. ej. `810162142902-32-2000`), y los
   catálogos VTEX responden búsquedas exactas por código de barras con `?fq=alternateIds_Ean:<ean>`.
 - El 2026-12-16 los crons `refresh-prices`, `data-radar` y `health-watch` fallaron en prod por

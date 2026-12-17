@@ -20,7 +20,8 @@ function createLimiter(tokens: number, window: `${number} ${"ms" | "s" | "m" | "
 
 const limiters = {
   out: createLimiter(30, "1 m"),
-  search: createLimiter(20, "1 m"),
+  search: createLimiter(25, "1 m"),
+  suggest: createLimiter(60, "1 m"),
   register: createLimiter(5, "1 h"),
   login: createLimiter(10, "1 m"),
 } as const;
@@ -31,7 +32,11 @@ export async function rateLimit(
 ): Promise<RateLimitResult> {
   const limiter = limiters[type];
 
-  if (!limiter) return missingLimiterResult(type === "out" || type === "search" ? "best-effort" : "auth");
+  if (!limiter) {
+    return missingLimiterResult(
+      type === "out" || type === "search" || type === "suggest" ? "best-effort" : "auth",
+    );
+  }
 
   const result = await limiter.limit(identifier);
 
