@@ -6,7 +6,7 @@ import { DealQualityBadge } from "@/components/product/DealQualityBadge";
 import { formatCurrencyARS, formatDate } from "@/lib/utils";
 import { getAbsoluteUrl } from "@/lib/seo/site";
 import { safeJsonLd } from "@/lib/seo/safeJsonLd";
-import { getRelevantEvent } from "@/data/commercialEvents";
+import { getResolvedRelevantEvent } from "@/services/commercialEventSyncService";
 import {
   getDealThermometer,
   getVerdictPercent,
@@ -65,9 +65,11 @@ function ExampleRow({ entry }: { entry: ThermometerEntry }) {
 }
 
 export default async function TermometroPage() {
-  const summary = await getDealThermometer();
-  const event = getRelevantEvent();
   const today = new Date();
+  const [summary, event] = await Promise.all([
+    getDealThermometer(),
+    getResolvedRelevantEvent(today),
+  ]);
 
   const realPercent = getVerdictPercent(summary, "REAL");
   const minorPercent = getVerdictPercent(summary, "MINOR");
@@ -95,7 +97,7 @@ export default async function TermometroPage() {
         <section className="rounded-3xl bg-slate-950 p-6 text-white shadow-[0_24px_60px_rgba(15,23,42,0.18)] md:p-8">
           <p className="text-sm font-semibold text-emerald-200">
             Actualizado {formatDate(today)}
-            {event ? ` · ${event.name}` : ""}
+            {event ? ` · ${event.name}${event.dateStatus === "estimated" ? " (fecha estimada)" : ""}` : ""}
           </p>
           <h1 className="mt-3 text-3xl font-bold tracking-tight md:text-4xl">
             Termómetro de ofertas

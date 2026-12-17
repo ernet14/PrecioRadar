@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { mvpCategoryDescriptors } from "@/data/categories";
 import { formatCurrencyARS } from "@/lib/utils";
+import { getResolvedRelevantEvents } from "@/services/commercialEventSyncService";
 import { getWeeklyFeaturedForHome } from "@/services/weeklyFeaturedService";
 
 export const revalidate = 3600;
@@ -126,7 +127,11 @@ function ProductImage({
 }
 
 export default async function Home() {
-  const featured = await getWeeklyFeaturedForHome();
+  const now = new Date();
+  const [featured, relevantEvents] = await Promise.all([
+    getWeeklyFeaturedForHome(),
+    getResolvedRelevantEvents(now),
+  ]);
   const featuredProducts = featured.products.slice(0, 8);
   const heroProduct = featuredProducts[0];
   const heroPeerProducts = featuredProducts.slice(1, 4);
@@ -139,7 +144,7 @@ export default async function Home() {
 
   return (
     <main className="bg-section-soft text-slate-950">
-      <CommercialEventBanner />
+      <CommercialEventBanner currentPath="/" events={relevantEvents} now={now} />
       <section className="relative overflow-hidden bg-hero-premium text-white">
         {/* Capa: grid técnico tenue */}
         <div
