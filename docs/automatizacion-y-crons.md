@@ -24,8 +24,8 @@ Comparativa verificada contra los límites vigentes (diciembre 2026):
 | Tarea detectada | Horario observado (UTC) | Estado real actual | Acción en `cron-job.org` al publicar V2 |
 | :--- | :--- | :--- | :--- |
 | `/api/internal/health-watch` | Cada 30 min (`:01` y `:31`) | **ACTIVO** (volvió a loguear el 16/12 21:31Z) | **Mantener** (verificar que tenga aviso por email; si querés evitar auto-desactivación por 25×503 tras >12 h caído, revisarlo en el panel). |
-| `/api/internal/refresh-prices` | Cada 4 h (`00, 04, 08, 12, 16, 20`) | **Inactivo / auto-desactivado** (no corrió a las 00:00Z del 17/12; antes tardaba 42–77 s) | **Eliminar o dejar pausado** (pasa a GitHub Actions `15 * * * *`). |
-| `/api/internal/daily-report` | Diario `06:00` | **Inactivo / auto-desactivado** (último `2026-09-07T06:00Z`) | **Eliminar o dejar pausado** (pasa a GitHub Actions `5 6 * * *`). |
+| `/api/internal/refresh-prices` | Cada 4 h (`00, 04, 08, 12, 16, 20`) | **Inactivo / auto-desactivado** (no corrió a las 00:00Z del 17/12; antes tardaba 42–77 s) | **Opcional como respaldo** (`:53` horario con `&maxMs=22000`; deduplicado por lock). Principal: GitHub Actions `23 * * * *`. |
+| `/api/internal/daily-report` | Diario `06:00` | **Inactivo / auto-desactivado** (último `2026-09-07T06:00Z`) | **Eliminar o dejar pausado** (pasa a GitHub Actions `11 6 * * *`). |
 | `/api/internal/densify` / `refresh-weekly-featured` / `generate-descriptions` | Semanal (si existen en tu panel) | Sin registros recientes | **Revisar en el panel:** no duplicar si ya están en `vercel.json` (lunes 06:00 y 08:00 UTC). |
 
 ### Respaldo en `cron-job.org` (si preferís usarlo en lugar de GitHub Actions)
@@ -45,7 +45,7 @@ Si alguna vez disparás `refresh-prices` o `discovery` desde `cron-job.org`, agr
    - Si una corrida se solapa, responde **HTTP 200** con `{ status: "skipped", reason: "already_running" | "cooldown" }` (sin falsas alertas).
    - **GitHub Actions** suma `concurrency: { cancel-in-progress: false }`.
 3. **Presupuesto de descubrimiento (20 tareas/día):**
-   - `scheduled-automation.yml` llama `40 */6 * * *` con `limit=5` (4 × 5 = 20 tareas/día).
+   - `scheduled-automation.yml` llama `47 */6 * * *` con `limit=5` (4 × 5 = 20 tareas/día).
    - En servidor, `processDiscoveryQueue` cuenta los `DiscoveryJob` ejecutados hoy (UTC, estados `done`/`completed`/`failed`/`dead`/`running`) y recorta/detiene exactamente al llegar a `DISCOVERY_DAILY_BUDGET` (default `20`).
    - Gateado por `DISCOVERY_QUEUE_ENABLED` (default `"false"`).
 4. **Alertas automáticas nuevas (`monitoringService.ts`):**
@@ -73,7 +73,7 @@ Supuesto de mezcla por oferta: 5% `hot` (4×/día), 30% `comparable` (1×/día),
 | **10.000 productos** | 18.000–25.000 | **12.600–17.500** | 105–146 (o 50–70 con `limit=250`) | Worker en GitHub Actions c/20–30 min o `limit=250` | ~320–450 MB | ~2.160 / ~22 GB-h (o 0 con worker) | **US\$0–25** (Pro si >350 MB) |
 | **50.000 productos** | 90.000–125.000 | **63.000–87.500** | Worker continuo (~46–61/min) | **VPS AR/SA** (`limit=400`, `conc=8`) | ~1,2–1,6 GB (compactado) | 0 (colector fuera de Vercel) | **~US\$30–35** (Supabase Pro US\$25 + VPS US\$5–10) |
 
-> Para pasar de 24/día (`15 * * * *`) a 48/día al llegar a ~3.000 productos, basta cambiar una línea en `scheduled-automation.yml` a `15,45 * * * *` (o subir `limit=200` manteniendo `maxMs=45000`).
+> Para pasar de 24/día (`23 * * * *`) a 48/día al llegar a ~3.000 productos, basta cambiar una línea en `scheduled-automation.yml` a `23,53 * * * *` (o subir `limit=200` manteniendo `maxMs=45000`).
 
 ## 5. Activación desde el Día 1
 
