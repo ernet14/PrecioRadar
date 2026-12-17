@@ -599,6 +599,26 @@ function EngineTelemetrySection({ telemetry }: { telemetry: EngineTelemetry }) {
           </span>
         </div>
 
+        {((telemetry.activeOffers > 0 && telemetry.refreshRuns24h === 0) ||
+          telemetry.dueByTier.starved7d >= 100 ||
+          (discoveryQueue?.enabled && (discoveryQueue.failedToday ?? 0) > 0 && (discoveryQueue.completedToday ?? 0) === 0)) ? (
+          <div
+            role="alert"
+            className="mt-4 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-900"
+          >
+            <strong className="font-semibold">Alerta de automatización:</strong>{" "}
+            {telemetry.activeOffers > 0 && telemetry.refreshRuns24h === 0
+              ? "0 corridas de refresh-prices en las últimas 24 h (verificá GitHub Actions y el secret CRON_SECRET). "
+              : null}
+            {telemetry.dueByTier.starved7d >= 100
+              ? `${telemetry.dueByTier.starved7d} ofertas activas llevan 7+ días sin revisar. `
+              : null}
+            {discoveryQueue?.enabled && (discoveryQueue.failedToday ?? 0) > 0 && (discoveryQueue.completedToday ?? 0) === 0
+              ? `Discovery falló ${discoveryQueue.failedToday} tarea(s) hoy con 0 completadas.`
+              : null}
+          </div>
+        ) : null}
+
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <StatTile label="Productos reales" value={telemetry.realProducts.toLocaleString("es-AR")} />
           <StatTile label="Ofertas activas" value={telemetry.activeOffers.toLocaleString("es-AR")} />

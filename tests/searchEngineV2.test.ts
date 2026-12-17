@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   computeEquivalentSavings,
@@ -755,4 +756,23 @@ test("runHealthWatch emite alertas cuando el historial o el crecimiento del cat�
     if (prevDiscovery === undefined) delete process.env.DISCOVERY_QUEUE_ENABLED;
     else process.env.DISCOVERY_QUEUE_ENABLED = prevDiscovery;
   }
+});
+
+test("scheduled-automation.yml falla (exit 1) sin CRON_SECRET y abre alerta deduplicada en GitHub Issues", () => {
+  const wf = readFileSync(".github/workflows/scheduled-automation.yml", "utf8");
+  assert.match(wf, /issues:\s*write/);
+  assert.match(wf, /vars\.AUTOMATION_PAUSED != 'true'/);
+
+  const missingBlock = wf.match(/if \[ -z "\$\{CRON_SECRET\}" \]; then([\s\S]*?)\n\s*fi/);
+  assert.ok(missingBlock, "Debe existir validación de CRON_SECRET vacío");
+  assert.match(missingBlock[1], /CRON_SECRET_MISSING/);
+  assert.match(missingBlock[1], /::error /);
+  assert.match(missingBlock[1], /\bexit 1\b/);
+  assert.doesNotMatch(missingBlock[1], /\bexit 0\b/, "No debe devolver exit 0 si falta CRON_SECRET");
+
+  assert.match(wf, /Abrir o actualizar alerta visible en GitHub Issues/);
+  assert.match(wf, /Cerrar alerta si la tarea se recuperó/);
+  assert.match(wf, /LABEL="automation-alert"/);
+  const alertSection = wf.slice(wf.indexOf("Abrir o actualizar alerta visible en GitHub Issues"));
+  assert.doesNotMatch(alertSection, /BODY_FILE/, "El issue público nunca debe incluir el cuerpo de respuesta del servidor");
 });

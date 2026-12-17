@@ -4,6 +4,10 @@
 > proyecto versionado en el repo (distinto de la memoria cross-sesión del agente, que vive
 > fuera del repo).
 
+## 2026-12-17 — Fallo explícito sin `CRON_SECRET`, alerta visible y deduplicación intradía de discovery
+- `scheduled-automation.yml` ahora falla con `exit 1` si falta `CRON_SECRET` (manteniendo `AUTOMATION_PAUSED="true"` como pausa silenciosa), escribe `$GITHUB_STEP_SUMMARY` y abre/cierra automáticamente un issue deduplicado (`automation-alert`) en GitHub Issues sin exponer cuerpos de respuesta ni secretos en el repo público; `/admin/monitor` suma banner de alerta si hay 0 corridas en 24 h, `starved7d >= 100` o discovery fallando.
+- `enqueueDiscoveryJob` suma `skipIfCompletedSince` para que `seedDiscoveryJobs` no resetee jobs `done`/`failed`/`dead` del mismo día UTC (protegiendo el presupuesto diario de 20 tareas y el avance a nuevas tiendas), `maxCrawlPages` pasa a 20 y `discovery?action=both` no siembra si `DISCOVERY_QUEUE_ENABLED !== "true"`.
+
 ## 2026-12-17 — Integración de Google y Brave (sin claves por defecto)
 - Google muestra su elemento oficial en una página independiente (`/buscar/google`) con CSP aislada y `noindex` solo si `NEXT_PUBLIC_GOOGLE_PSE_ID` está configurado al compilar; sin claves, `ExploreWeb` abre búsquedas públicas de Google y Brave orientadas a Argentina.
 - Search Console (`googleDemandService.ts`) queda opcional y apagado por defecto (`GSC_DEMAND_ENABLED=false`), solo lectura para Argentina, y prioriza como máximo 3 modelos (≤ 20 % del lote) en tandas automáticas de `/api/internal/densify` sin `offset` ni `limit`. Cada precio sigue proviniendo de una tienda verificada. Ver [google-y-brave.md](../google-y-brave.md).

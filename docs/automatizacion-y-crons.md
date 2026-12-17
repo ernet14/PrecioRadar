@@ -53,7 +53,11 @@ Si alguna vez disparás `refresh-prices` o `discovery` desde `cron-job.org`, agr
    - `catalog_growth_stalled` (`fail` con discovery activo > `MONITOR_CATALOG_STALL_DAYS` = 3 d; `warn` con discovery apagado > 7 d): 0 productos reales nuevos.
    - `discovery_queue_stalled` (`fail` con discovery activo): tareas pendientes vencidas > 24 h y 0 completadas en 36 h.
    - `offers_starved` (`warn`): ≥ `MONITOR_STARVED_OFFERS_WARN` (100) ofertas activas sin revisar en 7+ días.
-5. **Medición diaria en `/admin/monitor`:**
+5. **Alertas visibles en GitHub Actions y `/admin/monitor`:**
+   - Si falta `CRON_SECRET` (sin `AUTOMATION_PAUSED="true"`), o si un endpoint responde error HTTP/timeout, `scheduled-automation.yml` falla con **`exit 1`**, emite `::error::`, escribe el motivo en `$GITHUB_STEP_SUMMARY` y abre (o actualiza como máximo cada 6 h) un issue deduplicado con etiqueta **`automation-alert`** (sin incluir cuerpos de respuesta, tokens ni trazas en el repo público). Al volver a responder `2xx`, el mismo workflow cierra el issue automáticamente.
+   - `/admin/monitor` muestra un banner de alerta cuando hay `0` corridas de `refresh-prices` en 24 h (con ofertas activas), `starved7d >= 100`, o discovery fallando con `0` tareas completadas.
+   - *Nota de capacidad:* 24 tandas × hasta 120 equivalen como máximo a **2.880 intentos diarios** (las ofertas `hot` se repiten cada 6 h; no garantiza 2.880 ofertas distintas).
+6. **Medición diaria en `/admin/monitor`:**
    - **Ofertas refrescadas (24h):** ofertas distintas con `lastCheckedAt >= 24 h` y cantidad de corridas.
    - **Actualizadas por cron (24h):** suma de `ScrapeJob.updated` en 24 h.
    - **Vencidas (`hot/comp/+7d`):** muestra al instante si algún tier o `+7d` acumula atraso.
@@ -73,9 +77,9 @@ Supuesto de mezcla por oferta: 5% `hot` (4×/día), 30% `comparable` (1×/día),
 
 ## 5. Activación desde el Día 1
 
-1. **GitHub → Settings → Secrets and variables → Actions → New repository secret:**
+1. **GitHub → Settings → Secrets and variables → Actions → New repository secret (hacerlo *antes* de pushear `master`):**
    - Nombre: `CRON_SECRET`
-   - Valor: el mismo `CRON_SECRET` ya cargado en Vercel Production.
+   - Valor: el mismo `CRON_SECRET` ya cargado en Vercel Production (si falta, la corrida fallará y abrirá un issue `automation-alert`; para pausar sin alertas usar la variable `AUTOMATION_PAUSED="true"`).
    - *(Opcional)* Variable `APP_URL` si cambiás el dominio (default `https://www.precio-radar.com`).
 2. **Al hacer `git push` del workflow:** el token local de `gh` no incluye el scope `workflow` (`gist, read:org, repo`). Antes de pushear `.github/workflows/scheduled-automation.yml`, ejecutar `gh auth refresh -s workflow` (o pushear vía SSH / PAT con permiso `workflow`).
 3. **Limpiar duplicados en `cron-job.org`:** pausar/eliminar `refresh-prices` y `daily-report`; dejar `health-watch`.

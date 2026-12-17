@@ -5,7 +5,8 @@ name: Scheduled Automation
 # - Sin límite de timeout de 30 s (a diferencia de cron-job.org).
 # - Nunca se auto-desactiva por 25 respuestas HTTP 503 (sí se pausa tras 60 días sin actividad en el repo).
 # - Requiere configurar el secret `CRON_SECRET` en Settings -> Secrets and variables -> Actions.
-# - Para pausar de emergencia sin tocar código: crear variable `AUTOMATION_PAUSED` = `true`.
+#   Si falta `CRON_SECRET` (y no está pausado), el job FALLA (exit 1) y abre una alerta en GitHub Issues.
+# - Para pausar de emergencia sin tocar código ni disparar alertas: crear variable `AUTOMATION_PAUSED` = `true`.
 # - Para cambiar el dominio: crear variable `APP_URL` (default: https://www.precio-radar.com).
 
 on:
@@ -57,6 +58,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: precioradar-auto-${{ github.event.schedule || github.event.inputs.job || 'manual' }}
@@ -71,6 +73,7 @@ jobs:
 
     steps:
       - name: Resolver endpoint y ejecutar
+        id: run
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           APP_URL: ${{ vars.APP_URL || 'https://www.precio-radar.com' }}
@@ -81,13 +84,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ -z "${CRON_SECRET}" ]; then
-            echo "::notice::CRON_SECRET no está configurado en GitHub Actions Secrets. Se omite la ejecución hasta configurarlo."
-            exit 0
-          fi
-
           BASE="${APP_URL%/}"
           JOB="${INPUT_JOB}"
+          NOW_UTC="$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
 
           if [ -z "${JOB}" ]; then
             case "${EVENT_SCHEDULE}" in
@@ -96,9 +95,27 @@ jobs:
               "5 6 * * *")    JOB="daily-report" ;;
               *)
                 echo "::warning::Schedule no reconocido: ${EVENT_SCHEDULE}"
+                echo "outcome=ignored" >> "${GITHUB_OUTPUT}"
                 exit 0
                 ;;
             esac
+          fi
+
+          echo "job=${JOB}" >> "${GITHUB_OUTPUT}"
+          echo "timestamp=${NOW_UTC}" >> "${GITHUB_OUTPUT}"
+
+          if [ -z "${CRON_SECRET}" ]; then
+            echo "outcome=error" >> "${GITHUB_OUTPUT}"
+            echo "reason=CRON_SECRET_MISSING" >> "${GITHUB_OUTPUT}"
+            echo "http_code=000" >> "${GITHUB_OUTPUT}"
+            echo "::error title=CRON_SECRET faltante (${JOB})::Falta configurar el secret CRON_SECRET en Settings -> Secrets and variables -> Actions. Si querés pausar sin alertas, creá la variable AUTOMATION_PAUSED=true."
+            {
+              echo "### ❌ Error: \`${JOB}\` no ejecutado (\`CRON_SECRET\` faltante)"
+              echo "- **Fecha:** ${NOW_UTC}"
+              echo "- **Motivo:** \`CRON_SECRET\` no está configurado en *GitHub → Settings → Secrets and variables → Actions*."
+              echo "- **Acción:** cargá el mismo \`CRON_SECRET\` de Vercel Production (o definí \`AUTOMATION_PAUSED=true\` para pausar sin alertas)."
+            } >> "${GITHUB_STEP_SUMMARY}"
+            exit 1
           fi
 
           case "${JOB}" in
@@ -127,6 +144,9 @@ jobs:
               PATH_QS="/api/internal/evaluate-alerts"
               ;;
             *)
+              echo "outcome=error" >> "${GITHUB_OUTPUT}"
+              echo "reason=INVALID_JOB" >> "${GITHUB_OUTPUT}"
+              echo "http_code=000" >> "${GITHUB_OUTPUT}"
               echo "::error::Job inválido: ${JOB}"
               exit 1
               ;;
@@ -134,23 +154,136 @@ jobs:
 
           echo "Ejecutando ${JOB} -> ${BASE}${PATH_QS}"
           BODY_FILE="$(mktemp)"
+          set +e
           HTTP_CODE="$(curl -sS -o "${BODY_FILE}" -w "%{http_code}" \
             --max-time 65 \
             -H "Authorization: Bearer ${CRON_SECRET}" \
             -H "X-Cron-Secret: ${CRON_SECRET}" \
             -H "User-Agent: PrecioRadar-GitHubActions/1.0" \
             "${BASE}${PATH_QS}")"
+          CURL_EXIT=$?
+          set -e
 
-          echo "HTTP ${HTTP_CODE}"
-          head -c 4000 "${BODY_FILE}"
+          HTTP_CODE="${HTTP_CODE:-000}"
+          echo "http_code=${HTTP_CODE}" >> "${GITHUB_OUTPUT}"
+          echo "HTTP ${HTTP_CODE} (curl exit ${CURL_EXIT})"
+          head -c 4000 "${BODY_FILE}" || true
           echo ""
 
+          if [ "${CURL_EXIT}" -ne 0 ]; then
+            echo "outcome=error" >> "${GITHUB_OUTPUT}"
+            echo "reason=CURL_ERROR_${CURL_EXIT}" >> "${GITHUB_OUTPUT}"
+            echo "::error title=Error de red (${JOB})::curl terminó con código ${CURL_EXIT} (HTTP ${HTTP_CODE})."
+            {
+              echo "### ❌ Error de conexión en \`${JOB}\`"
+              echo "- **Fecha:** ${NOW_UTC}"
+              echo "- **Motivo:** \`CURL_ERROR_${CURL_EXIT}\` (HTTP \`${HTTP_CODE}\`, timeout máximo 65 s)."
+            } >> "${GITHUB_STEP_SUMMARY}"
+            exit 1
+          fi
+
+          APP_STATUS="$(jq -r '(.run.status // .status // "ok") | tostring' "${BODY_FILE}" 2>/dev/null || echo "unknown")"
+          echo "app_status=${APP_STATUS}" >> "${GITHUB_OUTPUT}"
+
           if [ "${HTTP_CODE}" -ge 200 ] && [ "${HTTP_CODE}" -lt 300 ]; then
+            echo "outcome=ok" >> "${GITHUB_OUTPUT}"
+            {
+              echo "### ✅ \`${JOB}\` respondió HTTP \`${HTTP_CODE}\` (estado: \`${APP_STATUS}\`)"
+              echo "- **Fecha:** ${NOW_UTC}"
+              echo "- **Nota:** en \`refresh-prices\`, 24 tandas × hasta 120 equivalen como máximo a 2.880 intentos diarios (una oferta puede repetirse)."
+            } >> "${GITHUB_STEP_SUMMARY}"
             exit 0
           fi
 
+          echo "outcome=error" >> "${GITHUB_OUTPUT}"
+          echo "reason=HTTP_${HTTP_CODE}" >> "${GITHUB_OUTPUT}"
           if [ "${JOB}" = "health-watch" ] || [ "${JOB}" = "daily-report" ]; then
-            echo "::warning::${JOB} respondió HTTP ${HTTP_CODE} (la alerta por email ya fue intentada por el servidor)."
+            echo "::error title=Fallo en ${JOB} (HTTP ${HTTP_CODE})::${JOB} respondió HTTP ${HTTP_CODE} (el servidor también intentó enviar la alerta por email)."
+          else
+            echo "::error title=Fallo en ${JOB} (HTTP ${HTTP_CODE})::${JOB} respondió HTTP ${HTTP_CODE}."
+          fi
+          {
+            echo "### ❌ Fallo en \`${JOB}\` (HTTP \`${HTTP_CODE}\`)"
+            echo "- **Fecha:** ${NOW_UTC}"
+            echo "- **Motivo:** \`HTTP_${HTTP_CODE}\` (estado reportado: \`${APP_STATUS}\`)."
+          } >> "${GITHUB_STEP_SUMMARY}"
+          exit 1
+
+      - name: Abrir o actualizar alerta visible en GitHub Issues
+        if: failure() && steps.run.outputs.outcome == 'error'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB: ${{ steps.run.outputs.job }}
+          REASON: ${{ steps.run.outputs.reason }}
+          HTTP_CODE: ${{ steps.run.outputs.http_code }}
+          NOW_UTC: ${{ steps.run.outputs.timestamp }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          # Repo público: nunca incluir cuerpos de respuesta, tokens, secretos ni trazas internas.
+          TITLE="[Alerta] Fallo en automatización: ${JOB}"
+          LABEL="automation-alert"
+          API="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}"
+          AUTH="Authorization: Bearer ${GH_TOKEN}"
+          ACCEPT="Accept: application/vnd.github+json"
+
+          curl -sS -X POST -H "${AUTH}" -H "${ACCEPT}" "${API}/labels" \
+            -d "$(jq -n --arg n "${LABEL}" '{name:$n,color:"b60205",description:"Alerta automática por fallo en Scheduled Automation"}')" \
+            >/dev/null || true
+
+          EXISTING_JSON="$(curl -sS -H "${AUTH}" -H "${ACCEPT}" \
+            "${API}/issues?state=open&labels=${LABEL}&per_page=20")"
+          ISSUE_NUM="$(echo "${EXISTING_JSON}" | jq -r --arg t "${TITLE}" '.[] | select(.title == $t) | .number' | head -n 1)"
+          ISSUE_UPDATED="$(echo "${EXISTING_JSON}" | jq -r --arg t "${TITLE}" '.[] | select(.title == $t) | .updated_at' | head -n 1)"
+
+          BODY="$(printf 'Fallo detectado en **Scheduled Automation**.\n\n- **Tarea:** `%s`\n- **Motivo:** `%s` (HTTP `%s`)\n- **Fecha:** %s\n- **Ejecución:** %s\n\n> Este aviso se cierra automáticamente cuando la tarea vuelve a responder HTTP 2xx. Si querés pausar sin alertas, definí la variable `AUTOMATION_PAUSED=true`.' "${JOB}" "${REASON}" "${HTTP_CODE}" "${NOW_UTC}" "${RUN_URL}")"
+
+          if [ -z "${ISSUE_NUM}" ]; then
+            curl -sfS -X POST -H "${AUTH}" -H "${ACCEPT}" "${API}/issues" \
+              -d "$(jq -n --arg t "${TITLE}" --arg b "${BODY}" --arg l "${LABEL}" '{title:$t,body:$b,labels:[$l]}')" \
+              >/dev/null
+            echo "Alerta creada: ${TITLE}"
+          else
+            # Evitar spam horario: comentar como máximo una vez cada 6 horas.
+            NOW_EPOCH="$(date -u +%s)"
+            UPD_EPOCH="$(date -u -d "${ISSUE_UPDATED}" +%s 2>/dev/null || echo 0)"
+            if [ $((NOW_EPOCH - UPD_EPOCH)) -ge 21600 ]; then
+              curl -sfS -X POST -H "${AUTH}" -H "${ACCEPT}" "${API}/issues/${ISSUE_NUM}/comments" \
+                -d "$(jq -n --arg b "${BODY}" '{body:$b}')" \
+                >/dev/null
+              echo "Alerta #${ISSUE_NUM} actualizada."
+            else
+              echo "Alerta #${ISSUE_NUM} ya abierta y actualizada recientemente; se omite comentario duplicado."
+            fi
           fi
 
-          exit 1
+      - name: Cerrar alerta si la tarea se recuperó
+        if: success() && steps.run.outputs.outcome == 'ok'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB: ${{ steps.run.outputs.job }}
+          HTTP_CODE: ${{ steps.run.outputs.http_code }}
+          APP_STATUS: ${{ steps.run.outputs.app_status }}
+          NOW_UTC: ${{ steps.run.outputs.timestamp }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TITLE="[Alerta] Fallo en automatización: ${JOB}"
+          API="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}"
+          AUTH="Authorization: Bearer ${GH_TOKEN}"
+          ACCEPT="Accept: application/vnd.github+json"
+
+          ISSUE_NUM="$(curl -sS -H "${AUTH}" -H "${ACCEPT}" \
+            "${API}/issues?state=open&labels=automation-alert&per_page=20" | \
+            jq -r --arg t "${TITLE}" '.[] | select(.title == $t) | .number' | head -n 1)"
+
+          if [ -n "${ISSUE_NUM}" ]; then
+            MSG="$(printf '✅ Recuperado: `%s` respondió HTTP `%s` (estado: `%s`) el %s.\n\n- **Ejecución:** %s' "${JOB}" "${HTTP_CODE}" "${APP_STATUS}" "${NOW_UTC}" "${RUN_URL}")"
+            curl -sfS -X POST -H "${AUTH}" -H "${ACCEPT}" "${API}/issues/${ISSUE_NUM}/comments" \
+              -d "$(jq -n --arg b "${MSG}" '{body:$b}')" >/dev/null || true
+            curl -sfS -X PATCH -H "${AUTH}" -H "${ACCEPT}" "${API}/issues/${ISSUE_NUM}" \
+              -d '{"state":"closed"}' >/dev/null || true
+            echo "Alerta #${ISSUE_NUM} cerrada automáticamente."
+          fi

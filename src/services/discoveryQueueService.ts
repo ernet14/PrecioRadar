@@ -30,15 +30,28 @@ export async function enqueueDiscoveryJob(input: {
   priority?: number;
   runAfter?: Date;
   maxAttempts?: number;
+  /** No re-encolar si ya terminó (o falló/murió) desde esta fecha. */
+  skipIfCompletedSince?: Date;
 }) {
   const prisma = getPrismaClient();
   if (!prisma) return { ok: false as const, reason: "database_unavailable" };
   try {
     const existing = await prisma.discoveryJob.findUnique({
       where: { dedupeKey: input.dedupeKey },
-      select: { id: true, status: true },
+      select: { id: true, status: true, updatedAt: true },
     });
     if (existing && (existing.status === "pending" || existing.status === "running")) {
+      return { ok: true as const, id: existing.id, deduplicated: true };
+    }
+    if (
+      existing &&
+      input.skipIfCompletedSince &&
+      existing.updatedAt >= input.skipIfCompletedSince &&
+      (existing.status === "done" ||
+        existing.status === "completed" ||
+        existing.status === "failed" ||
+        existing.status === "dead")
+    ) {
       return { ok: true as const, id: existing.id, deduplicated: true };
     }
     const job = await prisma.discoveryJob.upsert({
@@ -118,6 +131,8 @@ export async function seedDiscoveryJobs(opts?: {
     return { status: "database_unavailable" as const, enqueued: 0, byType: {} as Record<string, number> };
   }
   const now = opts?.now ?? new Date();
+  const dayStart = startOfUtcDay(now);
+  const since24h = new Date(now.getTime() - 24 * 3_600_000);
   const byType: Record<string, number> = {};
   let enqueued = 0;
 
@@ -153,6 +168,7 @@ export async function seedDiscoveryJobs(opts?: {
       dedupeKey: `enrich:${row.slug}`,
       payload: { slug: row.slug, query },
       priority: 80,
+      skipIfCompletedSince: since24h,
     });
   }
 
@@ -179,6 +195,7 @@ export async function seedDiscoveryJobs(opts?: {
       dedupeKey: `retry_zero:${q}`,
       payload: { query: q },
       priority: 70,
+      skipIfCompletedSince: since24h,
     });
   }
 
@@ -192,7 +209,7 @@ export async function seedDiscoveryJobs(opts?: {
   );
   const dayIndex = Math.floor(now.getTime() / 86_400_000);
   const pageSlot = (dayIndex % 40) + 1;
-  const maxCrawl = opts?.maxCrawlPages ?? 12;
+  const maxCrawl = opts?.maxCrawlPages ?? 20;
   const startStore = (dayIndex * maxCrawl) % Math.max(crawlable.length, 1);
   for (let i = 0; i < Math.min(maxCrawl, crawlable.length); i += 1) {
     const entry = crawlable[(startStore + i) % crawlable.length];
@@ -202,6 +219,7 @@ export async function seedDiscoveryJobs(opts?: {
       payload: { storeSlug: entry.slug, page: pageSlot, pageSize: 24 },
       providerSlug: entry.slug,
       priority: entry.tier === "core" ? 50 : 35,
+      skipIfCompletedSince: dayStart,
     });
   }
 
@@ -226,6 +244,7 @@ export async function seedDiscoveryJobs(opts?: {
       payload: { storeId: store.id, storeSlug: store.slug },
       providerSlug: store.slug,
       priority: 60,
+      skipIfCompletedSince: dayStart,
     });
   }
 

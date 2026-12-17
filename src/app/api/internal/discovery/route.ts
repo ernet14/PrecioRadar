@@ -35,7 +35,13 @@ async function handle(request: Request) {
     );
   }
 
-  const seed = action === "seed" || action === "both" ? await seedDiscoveryJobs() : null;
+  const queueEnabled = process.env.DISCOVERY_QUEUE_ENABLED === "true";
+  const seed =
+    action === "seed" || (action === "both" && queueEnabled)
+      ? await seedDiscoveryJobs()
+      : action === "both"
+        ? { status: "disabled" as const, enqueued: 0, byType: {} as Record<string, number> }
+        : null;
   const run =
     action === "run" || action === "both"
       ? await processDiscoveryQueue({ maxJobs, maxDurationMs })
