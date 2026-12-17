@@ -2,16 +2,22 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { afterEach } from "node:test";
 import {
+  computeSanitizedRecentMaxPrice,
   evaluateAllUserAlerts,
+  getActiveAlertLimit,
   getPercentageDropFromMaxPrice,
 } from "../src/services/alertService";
+import { fetchBankPromoText } from "../src/services/bankPromoFetcher";
+import { fetchBnaDollarSeries } from "../src/services/bnaDollarService";
 import { sendAlertFulfilledEmail } from "../src/services/emailService";
 import {
   evaluateAutomationHealth,
   getNextAutomationRuns,
 } from "../src/services/monitorService";
 import { runHealthWatch, type MonitoringDependencies } from "../src/services/monitoringService";
+import { applyPerStoreCap } from "../src/services/priceSnapshotService";
 import { sendPushToUser } from "../src/services/pushService";
+import { getTrackedProductLimit } from "../src/services/trackedProductService";
 import { getSiteUrl } from "../src/lib/seo/site";
 
 const originalFetch = globalThis.fetch;
@@ -222,4 +228,101 @@ test("scheduled-automation.yml usa minutos impares fuera de pico y falla si 100%
   assert.match(wf, /cron:\s*"11 6 \* \* \*"/);
   assert.doesNotMatch(wf, /group:\s*precioradar-auto-\$\{\{\s*github\.event\.schedule\s*\|\|/);
   assert.match(wf, /ZERO_UPDATES_ALL_ERRORS/);
+});
+
+test("applyPerStoreCap limita ofertas por tienda preservando orden y omite topes <= 0", () => {
+  const items = [
+    { id: 1, storeId: "s1" },
+    { id: 2, storeId: "s1" },
+    { id: 3, storeId: "s2" },
+    { id: 4, storeId: "s1" },
+    { id: 5, storeId: "s2" },
+    { id: 6, storeId: "s2" },
+    { id: 7, storeId: "s3" },
+  ];
+  assert.deepEqual(
+    applyPerStoreCap(items, 2).map((i) => i.id),
+    [1, 2, 3, 5, 7],
+  );
+  assert.deepEqual(applyPerStoreCap(items, 0), items);
+  assert.deepEqual(applyPerStoreCap(items, -5), items);
+});
+
+test("computeSanitizedRecentMaxPrice descarta picos y caídas anómalas", () => {
+  assert.equal(computeSanitizedRecentMaxPrice([150_000, 145_000, 155_000, 2_000_000]), 155_000);
+  assert.equal(computeSanitizedRecentMaxPrice([150_000, 1_500_000]), 150_000);
+  assert.equal(computeSanitizedRecentMaxPrice([150_000, 120_000]), 150_000);
+  assert.equal(computeSanitizedRecentMaxPrice([150_000, 140_000, 10_000]), 150_000);
+  assert.equal(computeSanitizedRecentMaxPrice([]), 0);
+});
+
+test("getTrackedProductLimit y getActiveAlertLimit elevan el tope solo a admin verificado", () => {
+  assert.equal(getTrackedProductLimit(false), 2);
+  assert.equal(getTrackedProductLimit(true), 100);
+  assert.equal(getActiveAlertLimit(false), 3);
+  assert.equal(getActiveAlertLimit(true), 100);
+});
+
+test("fetchBnaDollarSeries corta tras <= 3 sondeos vacíos y usa argentinadatos con carryForward", async () => {
+  let bnaCalls = 0;
+  let argCalls = 0;
+  let dolarApiCalls = 0;
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("bna.com.ar")) {
+      bnaCalls += 1;
+      return new Response("<html><body>Buscador de cotización Dolar U.S.A sin tabla</body></html>", {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      });
+    }
+    if (url.includes("api.argentinadatos.com")) {
+      argCalls += 1;
+      return new Response(
+        JSON.stringify([
+          { fecha: "2026-12-04", compra: 1500, venta: 1550 }, // viernes previo (semilla)
+          { fecha: "2026-12-07", compra: 1510, venta: 1560 }, // lunes
+          { fecha: "2026-12-30", compra: 1595, venta: 1645 }, // miércoles
+        ]),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    if (url.includes("dolarapi.com")) {
+      dolarApiCalls += 1;
+      return new Response(
+        JSON.stringify({ compra: 1600, venta: 1650, fechaActualizacion: "2027-01-03T15:00:00.000Z" }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  }) as typeof fetch;
+
+  // Rango de 29 días arrancando sábado 2026-12-05 (debe heredar semilla del viernes 04)
+  const series = await fetchBnaDollarSeries("2026-12-05", "2027-01-03");
+  assert.ok(bnaCalls <= 3, `expected <= 3 BNA probes, got ${bnaCalls}`);
+  assert.equal(argCalls, 1);
+  assert.equal(dolarApiCalls, 1);
+  assert.equal(series.actualSource, "argentinadatos-oficial");
+  assert.equal(series.missing.length, 0);
+  assert.equal(series.rates.length, 30);
+  assert.equal(series.rates[0].date, "2026-12-05");
+  assert.equal(series.rates[0].sell, 1550);
+  assert.equal(series.rates[0].source, "bna");
+  assert.equal(series.rates[series.rates.length - 1].sell, 1650);
+  assert.ok(series.carried > 0);
+});
+
+test("fetchBankPromoText acepta text/markdown en hosts permitidos", async () => {
+  globalThis.fetch = (async () =>
+    new Response(
+      "# Promociones MODO vigentes\n\n- 30% de descuento en comercios adheridos todos los viernes con tope $15.000.\n",
+      { status: 200, headers: { "content-type": "text/markdown; charset=utf-8" } },
+    )) as typeof fetch;
+
+  const res = await fetchBankPromoText("https://www.modo.com.ar/promos/llms.txt");
+  assert.equal(res.status, "ok");
+  if (res.status === "ok") {
+    assert.match(res.text, /30% de descuento/);
+  }
 });

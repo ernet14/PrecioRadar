@@ -28,9 +28,15 @@ Comparativa verificada contra los límites vigentes (diciembre 2026):
 | `/api/internal/daily-report` | Diario `06:00` | **Inactivo / auto-desactivado** (último `2026-09-07T06:00Z`) | **Eliminar o dejar pausado** (pasa a GitHub Actions `11 6 * * *`). |
 | `/api/internal/densify` / `refresh-weekly-featured` / `generate-descriptions` | Semanal (si existen en tu panel) | Sin registros recientes | **Revisar en el panel:** no duplicar si ya están en `vercel.json` (lunes 06:00 y 08:00 UTC). |
 
-### Respaldo en `cron-job.org` (si preferís usarlo en lugar de GitHub Actions)
-Si alguna vez disparás `refresh-prices` o `discovery` desde `cron-job.org`, agregá **siempre** `&maxMs=22000` para responder antes del timeout de 30 s:
-- `https://www.precio-radar.com/api/internal/refresh-prices?tier=all&limit=120&maxMs=22000` (header `X-Cron-Secret: <CRON_SECRET>`)
+### Redundancia en 4 capas y respaldo automático (costo US\$0)
+1. **GitHub Actions** (`23 * * * *`): principal horario (`limit=120`).
+2. **`cron-job.org` opcional** (`:53` horario): respaldo preventivo con `?tier=all&limit=120&maxMs=20000&onlyIfStaleMinutes=70` (si el principal corrió en los últimos 70 min, sale en ~5 ms sin consumir cupo ni proveedores).
+3. **`health-watch` automático** (`:01` y `:31`): si pasaron `>= 90 min` (`MONITOR_REFRESH_FALLBACK_MINUTES`) desde la última corrida con avance real, no hay corrida activa y existen ofertas vencidas, agenda en segundo plano con `after()` de Next.js una corrida `mode=catchup&limit=80&maxPerStore=25&maxMs=35000` (y responde al monitor en `< 2 s`). Desactivable con `REFRESH_FALLBACK_DISABLED="true"`.
+4. **Vercel Cron** (`09:00 UTC` / `06:00 ART`): respaldo diario nativo.
+
+En `mode=catchup`, las cuotas pasan a **45% `hot` / 20% `comparable` / 30% `longtail` / 5% `recovery`** (priorizando `+7d` antes que 25 h en `comparable`) y `maxPerStore` (default `25` en `catchup`, `40` en `normal`, sin restringir ofertas seguidas) evita concentrar demasiadas consultas sobre una misma tienda durante la recuperación de backlog.
+
+Si disparás `discovery` desde `cron-job.org`, agregá **siempre** `&maxMs=22000`:
 - `https://www.precio-radar.com/api/internal/discovery?action=both&limit=5&maxMs=22000` (header `X-Cron-Secret: <CRON_SECRET>`)
 
 ## 3. Cómo funcionan las protecciones anti-inanición y anti-solapamiento
@@ -82,5 +88,6 @@ Supuesto de mezcla por oferta: 5% `hot` (4×/día), 30% `comparable` (1×/día),
    - Valor: el mismo `CRON_SECRET` ya cargado en Vercel Production (si falta, la corrida fallará y abrirá un issue `automation-alert`; para pausar sin alertas usar la variable `AUTOMATION_PAUSED="true"`).
    - *(Opcional)* Variable `APP_URL` si cambiás el dominio (default `https://www.precio-radar.com`).
 2. **Al hacer `git push` del workflow:** el token local de `gh` no incluye el scope `workflow` (`gist, read:org, repo`). Antes de pushear `.github/workflows/scheduled-automation.yml`, ejecutar `gh auth refresh -s workflow` (o pushear vía SSH / PAT con permiso `workflow`).
-3. **Limpiar duplicados en `cron-job.org`:** pausar/eliminar `refresh-prices` y `daily-report`; dejar `health-watch`.
+   - **Migración aditiva previa al merge:** `prisma/migrations/20261217190000_alert_baseline_and_retry/migration.sql` (idempotente, agrega `AlertType.ANY_DROP`, `Alert.referencePrice` y `AlertDelivery` con RLS habilitado).
+3. **Limpiar duplicados en `cron-job.org`:** pausar/eliminar `refresh-prices` viejo y `daily-report`; dejar `health-watch` (opcionalmente sumar el respaldo `:53` con `&onlyIfStaleMinutes=70&maxMs=20000`).
 4. **Activar descubrimiento cuando autorices:** cambiar `DISCOVERY_QUEUE_ENABLED` de `"false"` a `"true"` en Vercel Production (manteniendo `DISCOVERY_DAILY_BUDGET="20"`).
