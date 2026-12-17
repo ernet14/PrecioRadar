@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { SafeProductImage } from "@/components/ui/SafeProductImage";
+import type { CommercialEvent } from "@/data/commercialEvents";
 import { formatCurrencyARS } from "@/lib/utils";
-import type { getRecentStorePrices, ModoHighlight } from "@/services/promoHighlights";
+import type { ModoHighlight, VerifiedStorePrice } from "@/services/promoHighlights";
 
 const portals = [
   ["Cuenta DNI", "https://www.bancoprovincia.com.ar/cuentadni/contenidos/cdniBeneficios/"],
@@ -58,7 +59,11 @@ export function ModoHighlights({ promos, eventName }: { promos: ModoHighlight[];
             className="group flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-indigo-400 hover:shadow-md focus-visible:outline-indigo-600">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
               <span className="rounded-md bg-emerald-50 px-2 py-1 text-emerald-800">MODO</span>
-              {promo.seasonal && <span className="rounded-md bg-amber-50 px-2 py-1 text-amber-800">{eventName}</span>}
+              {promo.seasonal && (promo.eventName || eventName) && (
+                <span className="rounded-md bg-amber-50 px-2 py-1 text-amber-800">
+                  {promo.eventName ?? eventName}
+                </span>
+              )}
             </div>
             <h3 className="mt-4 text-base font-semibold text-slate-700 [overflow-wrap:anywhere]">
               {promo.merchant === "Comercios adheridos" ? promo.title.replace(/\s+\d+\s*CSI$/i, "") : promo.merchant}
@@ -83,22 +88,63 @@ const checkedTime = new Intl.DateTimeFormat("es-AR", {
   timeZone: "America/Argentina/Buenos_Aires", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
 });
 
-export function RecentStorePrices({ prices }: { prices: Awaited<ReturnType<typeof getRecentStorePrices>> }) {
+export function RecentStorePrices({
+  prices,
+  event = null,
+  matchedToEvent = false,
+}: {
+  prices: VerifiedStorePrice[];
+  event?: CommercialEvent | null;
+  matchedToEvent?: boolean;
+}) {
+  const heading = !prices.length
+    ? "Compará precios por producto"
+    : event && matchedToEvent
+      ? `Precios verificados para ${event.shortName}`
+      : "Precios de las últimas 24 horas";
+  const quickTerms = event?.discoveryQueries.length
+    ? event.discoveryQueries.slice(0, 5)
+    : ["Celulares", "Notebooks", "Auriculares", "Smart TV", "Herramientas"];
+
   return (
     <section id="precios" className="scroll-mt-24">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-bold tracking-tight">{prices.length ? "Precios de las últimas 24 horas" : "Compará precios por producto"}</h2>
+        <h2 className="text-xl font-bold tracking-tight">{heading}</h2>
         <Link className="text-sm font-semibold text-indigo-700 hover:underline" href="/#buscar">Buscar un producto →</Link>
       </div>
       {prices.length ? (
         <>
-          <p className="mt-1 text-sm text-slate-600">Valores publicados por las tiendas, sin aplicar beneficios bancarios.</p>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            {prices.map(({ slug, imageUrl, name, store, price, captured }) => (
+          <p className="mt-1 text-sm text-slate-600">
+            Valores publicados y verificados en las últimas 24 h (sin aplicar beneficios bancarios).
+            Sin productos demo, agotados ni descuentos inflados.
+          </p>
+          {event && !matchedToEvent ? (
+            <p className="mt-1 text-xs text-slate-500">
+              Todavía no hay precios recientes específicos de {event.shortName}; mostramos los últimos productos verificados del catálogo.
+            </p>
+          ) : null}
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {prices.map(({ slug, imageUrl, name, store, storeCount, price, captured, dealVerdict, discountPct }) => (
               <Link key={slug} href={`/producto/${slug}`} prefetch={false}
-                className="flex min-w-0 items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-indigo-400 hover:shadow-sm">
+                className="flex min-w-0 items-start gap-4 rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-indigo-400 hover:shadow-sm">
                 {imageUrl && <div className="h-20 w-20 shrink-0"><SafeProductImage src={imageUrl} alt="" /></div>}
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1 flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                    {dealVerdict === "REAL" && discountPct ? (
+                      <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-800">
+                        -{discountPct}% real vs. 60d
+                      </span>
+                    ) : dealVerdict === "MINOR" && discountPct ? (
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700">
+                        -{discountPct}% vs. 60d
+                      </span>
+                    ) : null}
+                    {storeCount >= 2 ? (
+                      <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-indigo-800">
+                        {storeCount} tiendas
+                      </span>
+                    ) : null}
+                  </div>
                   <h3 className="line-clamp-2 text-sm font-semibold [overflow-wrap:anywhere]">{name}</h3>
                   <p className="my-1 text-xl font-bold">{formatCurrencyARS(price)}</p>
                   <p className="text-xs text-slate-600">{store} · <time dateTime={captured.toISOString()}>{checkedTime.format(captured)}</time></p>
@@ -109,15 +155,22 @@ export function RecentStorePrices({ prices }: { prices: Awaited<ReturnType<typeo
           </div>
         </>
       ) : (
+        <p className="mt-1 text-sm text-slate-600">
+          {event
+            ? `Todavía no hay precios verificados en las últimas 24 h para ${event.shortName}. Probá una búsqueda en vivo:`
+            : "Todavía no hay precios verificados en las últimas 24 h. Probá una búsqueda en vivo:"}
+        </p>
+      )}
+      {(event || !prices.length) ? (
         <div className="mt-4 flex flex-wrap gap-2">
-          {["Celulares", "Notebooks", "Auriculares", "Smart TV", "Herramientas"].map((term) => (
+          {quickTerms.map((term) => (
             <Link key={term} href={`/buscar?q=${encodeURIComponent(term)}`} prefetch={false}
-              className="rounded-lg border border-indigo-200 bg-white px-4 py-3 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
+              className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
               {term}
             </Link>
           ))}
         </div>
-      )}
+      ) : null}
     </section>
   );
 }
